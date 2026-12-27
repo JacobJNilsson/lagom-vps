@@ -1,0 +1,36 @@
+#!/bin/sh
+# Fake ssh. It runs the command with sh in $FAKE_STATE/hosts/DEST, with that folder as HOME,
+# and passes standard input through. It logs "ssh DEST COMMAND" and refuses a call without
+# BatchMode=yes. It fails when $FAKE_STATE/ssh-down-DEST exists. A call with ControlPath=none,
+# which is a new login, also fails when $FAKE_STATE/login-fails-DEST exists.
+opts=
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	-o)
+		opts="$opts $2"
+		shift 2
+		;;
+	-p | -F) shift 2 ;;
+	-t | -T) shift ;;
+	-O) exit 0 ;;
+	*) break ;;
+	esac
+done
+dest=$1
+shift
+printf 'ssh %s %s\n' "$dest" "$*" >>"$FAKE_LOG"
+case $opts in
+*BatchMode=yes*) ;;
+*)
+	echo "fake ssh: no BatchMode=yes" >&2
+	exit 255
+	;;
+esac
+[ ! -e "$FAKE_STATE/ssh-down-$dest" ] || exit 255
+case $opts in
+*ControlPath=none*) [ ! -e "$FAKE_STATE/login-fails-$dest" ] || exit 255 ;;
+esac
+cd "$FAKE_STATE/hosts/$dest" || exit 255
+HOME=$PWD
+export HOME
+exec sh -c "$*"

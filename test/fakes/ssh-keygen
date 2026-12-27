@@ -1,6 +1,11 @@
 #!/bin/sh
 # Fake ssh-keygen. "-f FILE" creates FILE and FILE.pub. "-y -f FILE" prints a public key.
+# "-lf FILE" prints a fingerprint.
 printf 'ssh-keygen %s\n' "$*" >>"$FAKE_LOG"
+if [ "$1" = -lf ]; then
+	echo "256 SHA256:placeholder comment (ED25519)"
+	exit 0
+fi
 file=
 prev=
 gen=1
