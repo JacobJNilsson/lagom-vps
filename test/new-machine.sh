@@ -68,7 +68,8 @@ log_lacks "$changes"
 run_nm
 [ "$rc" = 0 ] || fail "the run exited $rc: $out"
 [ "$(printf '%s\n' "$out" | sed -n 's/^== \([0-9]\) of 3.*/\1/p' | tr -d '\n')" = 123 ] || fail "wrong steps: $out"
-assert_has "$out" "^note: host key of the VPS: 256 SHA256:"
+assert_has "$out" "^note: host key of the VPS: ssh-ed25519 SHA256:received-by-client$"
+log_lacks "ssh_host_ed25519_key"
 assert_has "$out" "^ok: a new login to the VPS works"
 [ -f "$dropin" ] || fail "SSH is not hardened"
 [ -f "$vps_home/.local/share/lagom-vps/vps/host-setup.sh" ] || fail "the scripts are not on the VPS"
@@ -104,5 +105,15 @@ run_nm
 assert_has "$out" "a new login to the VPS failed"
 [ ! -e "$dropin" ] || fail "the drop-in stayed"
 log_has "systemctl reload ssh"
+
+# A failed undo names the file that is left to remove. The drop-in is current after the first
+# run, so ssh-harden.sh reloads nothing and only the undo does.
+fresh_pair
+run_nm
+: >"$FAKE_STATE/login-fails-vps"
+: >"$FAKE_STATE/reload-fails"
+run_nm
+[ "$rc" = 1 ] || fail "a failed undo exited $rc, want 1: $out"
+assert_has "$out" "undo failed too. On the VPS, remove /etc/ssh/sshd_config.d/10-keys-only.conf"
 
 printf 'new-machine: ok\n'

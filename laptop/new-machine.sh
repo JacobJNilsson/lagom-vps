@@ -68,13 +68,9 @@ sh_quote() {
 ctl=$(mktemp -d "$root_prefix/tmp/lagom-vps.XXXXXX")
 stage_dir=
 
-# vps_run [SSH_OPTION...] LOGIN COMMAND...: ssh over one shared connection.
-vps_run() {
-	ssh -o BatchMode=yes -o ControlMaster=auto -o ControlPath="$ctl/vps" -o ControlPersist=300 "$@"
-}
-
+# vps_ssh COMMAND...: ssh to the VPS over one shared connection.
 vps_ssh() {
-	vps_run "$vps" "$@"
+	ssh -o BatchMode=yes -o ControlMaster=auto -o ControlPath="$ctl/vps" -o ControlPersist=300 "$vps" "$@"
 }
 
 server_ssh() {
@@ -111,11 +107,18 @@ run_vps() {
 
 stage_logins() {
 	step 1 "Logins"
-	vps_arch=$(vps_run -o StrictHostKeyChecking=accept-new "$vps" uname -m) ||
+	# The first call has a connection of its own, and its debug log holds the host key that ssh
+	# on this computer received. The VPS is not asked for it.
+	if ! vps_arch=$(ssh -v -E "$ctl/log" -o BatchMode=yes -o ControlPath=none \
+		-o StrictHostKeyChecking=accept-new "$vps" uname -m); then
+		grep -v '^debug' "$ctl/log" >&2 || true
 		die "this computer has no working login named $vps. Nothing was changed."
+	fi
+	# The last such line is the VPS, also when a jump host logs before it.
+	host_key=$(sed -n 's/^debug1: Server host key: //p' "$ctl/log" | tail -n 1 | tr -d '\r')
+	[ -n "$host_key" ] || die "ssh did not report the host key of $vps. Nothing was changed."
 	ok "this computer logs in to the VPS ($vps_arch)"
-	fingerprint=$(vps_ssh ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub)
-	printf 'note: host key of the VPS: %s\n' "$fingerprint"
+	printf 'note: host key of the VPS: %s\n' "$host_key"
 	server_arch=$(server_ssh uname -m) ||
 		die "this computer has no working login named $server. Nothing was changed."
 	ok "this computer logs in to the server ($server_arch)"
@@ -133,6 +136,7 @@ stage_copy() {
 		into="tar --warning=no-unknown-keyword -xf - -C $(sh_quote "$stage_dir")"
 	else
 		# The remote shell expands $HOME.
+		# shellcheck disable=SC2016
 		vps_dir='$HOME/.local/share/lagom-vps'
 		into="d=\"$vps_dir\" && rm -rf \"\$d.new\" && mkdir -p \"\$d.new\" &&
 			tar --warning=no-unknown-keyword -xf - -C \"\$d.new\" && rm -rf \"\$d\" && mv \"\$d.new\" \"\$d\""
@@ -150,7 +154,8 @@ stage_host() {
 	if ! ssh -o ControlPath=none -o BatchMode=yes "$vps" true; then
 		# The VPS shell expands LAGOM_ROOT, the prefix that ssh-harden.sh writes under.
 		# shellcheck disable=SC2016
-		vps_ssh 'sudo rm -f "${LAGOM_ROOT:-}/etc/ssh/sshd_config.d/10-keys-only.conf" && sudo systemctl reload ssh'
+		vps_ssh 'sudo rm -f "${LAGOM_ROOT:-}/etc/ssh/sshd_config.d/10-keys-only.conf" && sudo systemctl reload ssh' ||
+			die "a new login to the VPS failed after ssh-harden.sh, and the undo failed too. On the VPS, remove /etc/ssh/sshd_config.d/10-keys-only.conf and run: sudo systemctl reload ssh"
 		die "a new login to the VPS failed after ssh-harden.sh. Its settings are removed."
 	fi
 	ok "a new login to the VPS works after ssh-harden.sh"
