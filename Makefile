@@ -1,7 +1,7 @@
 SHELL := /bin/sh
 
 # Every shell file: scripts, helpers, tests and the fake commands used by tests.
-SH_FILES = $$(find lib laptop vps test -type f \( -name '*.sh' -o -path 'test/fakes/*' \) 2>/dev/null | sort)
+SH_FILES = $$(find lib laptop vps server test -type f \( -name '*.sh' -o -path 'test/fakes/*' \) 2>/dev/null | sort)
 
 .PHONY: check lint test
 
