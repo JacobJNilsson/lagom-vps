@@ -1,6 +1,8 @@
 #!/bin/sh
-# Fake systemctl. A unit is enabled or active when $FAKE_STATE/svc-UNIT exists. start and
-# restart mark it active and touch $FAKE_STATE/started-UNIT, whose time is its start time.
+# Fake systemctl. A unit is enabled or active when $FAKE_STATE/svc-UNIT exists, but not active
+# while $FAKE_STATE/stopped-UNIT exists, which enable without --now leaves for a new unit.
+# start and restart mark it active and touch $FAKE_STATE/started-UNIT, whose time is its
+# start time.
 # restart fails when $FAKE_STATE/restart-fails exists. A --user call also logs XDG_RUNTIME_DIR.
 mkdir -p "$FAKE_STATE"
 if [ "$1" = --user ]; then
@@ -12,12 +14,27 @@ fi
 verb=$1
 for unit in "$@"; do :; done
 case $verb in
-is-enabled | is-active) [ -e "$FAKE_STATE/svc-$unit" ] ;;
-enable) : >"$FAKE_STATE/svc-$unit" ;;
+is-enabled) [ -e "$FAKE_STATE/svc-$unit" ] ;;
+is-active) [ -e "$FAKE_STATE/svc-$unit" ] && [ ! -e "$FAKE_STATE/stopped-$unit" ] ;;
+enable)
+	# Without --now, enable starts nothing.
+	case " $* " in
+	*" --now "*) rm -f "$FAKE_STATE/stopped-$unit" ;;
+	*) [ -e "$FAKE_STATE/svc-$unit" ] || : >"$FAKE_STATE/stopped-$unit" ;;
+	esac
+	: >"$FAKE_STATE/svc-$unit"
+	;;
 start | restart)
 	[ "$verb" != restart ] || [ ! -e "$FAKE_STATE/restart-fails" ] || exit 1
+	rm -f "$FAKE_STATE/stopped-$unit"
 	: >"$FAKE_STATE/svc-$unit"
 	touch "$FAKE_STATE/started-$unit"
 	;;
-show) date -d "@$(stat -c %Y "$FAKE_STATE/started-$unit")" ;;
+show)
+	case " $* " in
+	*" MainPID "*) echo 4242 ;;
+	# A unit that never started has an empty time.
+	*) [ ! -e "$FAKE_STATE/started-$unit" ] || date -d "@$(stat -c %Y "$FAKE_STATE/started-$unit")" ;;
+	esac
+	;;
 esac
