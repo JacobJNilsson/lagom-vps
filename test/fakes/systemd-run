@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake systemd-run. Logs its options and XDG_RUNTIME_DIR, then runs the command after them.
+printf 'systemd-run %s (XDG_RUNTIME_DIR=%s)\n' "$*" "${XDG_RUNTIME_DIR:-}" >>"$FAKE_LOG"
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	--*) shift ;;
+	*) break ;;
+	esac
+done
+exec "$@"

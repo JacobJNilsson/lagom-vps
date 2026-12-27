@@ -1,0 +1,26 @@
+#!/bin/sh
+# Stand-in for lfy in ~/.local/bin. "up" and plain "lfy" make the lead ready, which
+# $FAKE_STATE/lead-ready records. "up" fails when $FAKE_STATE/lead-fails or ./.lead-fails
+# exists. When $FAKE_STATE/lead-waits exists, "up" exits 0 and the lead stays not ready.
+printf 'lfy %s (in %s)\n' "${*:-in-place}" "$PWD" >>"$FAKE_LOG"
+case $* in
+"lead status --ready")
+	if [ -e "$FAKE_STATE/lead-ready" ]; then
+		echo ready
+	else
+		echo "not ready"
+	fi
+	;;
+up)
+	if [ -e "$FAKE_STATE/lead-fails" ] || [ -e .lead-fails ]; then
+		echo "the lead did not start: its SessionStart hook did not run within 1m30s"
+		exit 1
+	fi
+	if [ -e "$FAKE_STATE/lead-waits" ]; then
+		echo "The lead already runs and was shown."
+	else
+		: >"$FAKE_STATE/lead-ready"
+	fi
+	;;
+"") : >"$FAKE_STATE/lead-ready" ;;
+esac
