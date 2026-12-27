@@ -19,6 +19,16 @@ Always Free limits changed, and older guides on the web are out of date. Every O
 
 The times are rough. [Troubleshooting](docs/troubleshooting.md) covers a full region, idle reclamation and a lockout.
 
+## One command
+
+With a running VPS and a login to your sfy-web server, one command on your laptop does the setup, links the VPS to sfy-web and starts the first factory:
+
+```sh
+laptop/new-machine.sh --vps my-vps --server my-server --name second --factory work
+```
+
+It stops for a person at the logins. [One command for a new machine](docs/07-new-machine.md) lists what it needs first and what it changes.
+
 ## Quick path
 
 Run these after you have an Oracle account. The docs explain each step and its risks.
@@ -36,7 +46,7 @@ Optional, after you prove the tailnet path: `laptop/close-public-ssh.sh` removes
 
 ## What this repo does not do
 
-- It does not configure sfy factories. lagom-factory does that. Follow its [Start your first factory](https://github.com/JacobJNilsson/lagom-factory/blob/main/README.md#start-your-first-factory) section.
+- It does not configure sfy factories. The one command starts a first one, and lagom-factory does the configuration. Follow its [Start your first factory](https://github.com/JacobJNilsson/lagom-factory/blob/main/README.md#start-your-first-factory) section.
 - It does not log in to Claude or GitHub for you, and it installs no Go.
 - It does not install UFW or change iptables rules. Oracle warns against UFW on its images.
 - It keeps the default `ubuntu` user and creates no other user.

@@ -71,3 +71,44 @@ Last checked: 2026-11-19.
 Workers exit at once when Claude's sandbox cannot start. The usual cause on Ubuntu 24.04 is a missing `bubblewrap` or `socat` package, or a missing AppArmor profile for `bwrap`. Both are manual steps in lagom-factory's [new-machine.md](https://github.com/JacobJNilsson/lagom-factory/blob/main/docs/new-machine.md). Run `machine/install.sh --check` in lagom-factory. It lists each missing item with its fix.
 
 Last checked: 2026-11-19.
+
+## The link to sfy-web is not up
+
+[`laptop/new-machine.sh`](07-new-machine.md) stops with `the link to the server did not stay up within 300 s`, or `--check` reports `the link to the server stays up` as missing. Read both logs:
+
+```sh
+journalctl --user -u sfy-web-agent -n 50   # on the VPS
+journalctl --user -u sfy-web -n 50         # on the server
+```
+
+- `machine NAME is not in the config` on the server: `~/.config/sfy-web/config.toml` has no `[[machine]]` table with that name.
+- A refused key: the line in `~/.ssh/authorized_keys` on the server that ends with `sfy-web-agent@NAME` is missing or holds another key.
+- `speaks protocol version`: the VPS and the server run different builds of sfy-web.
+
+Run the command again. It adds what is missing, copies the server's sfy-web and starts the agent.
+
+Last checked: 2026-12-27.
+
+## The server's host key does not match
+
+The command stops with `the host key that the VPS sees at HOST:PORT differs from the server's own`. It has changed nothing on the server. Compare the two fingerprints:
+
+```sh
+ssh my-server ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+ssh my-vps "ssh-keyscan -t ed25519 -p 22 203.0.113.10 | ssh-keygen -lf -"
+```
+
+Replace `203.0.113.10` and `22` with the host and port from the message. When they differ, that address leads to another machine, or something sits between the VPS and the server. Do not go on until you know which. Pass the server's right address with `--server-address`.
+
+Last checked: 2026-12-27.
+
+## The VPS cannot reach SSH on the server
+
+The command stops with `The VPS cannot reach SSH on the server at HOST:PORT`. Two causes are common:
+
+- The address is one that only your computer can reach, such as a tailnet address from your SSH config. Pass `--server-address` with the server's public name or address.
+- The server's port is closed to the VPS. Open it in the server's firewall. For an Oracle server without public SSH, `laptop/close-public-ssh.sh --undo --source 203.0.113.7/32 --security-list <security-list-ocid>` opens port 22 to the VPS only. Replace `203.0.113.7` with the public address of the VPS.
+
+Then run the command again.
+
+Last checked: 2026-12-27.
