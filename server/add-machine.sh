@@ -57,7 +57,8 @@ esac
 case $key in
 *[!A-Za-z0-9+/=]*) usage_error "--key must be base64" ;;
 esac
-[ "${#key}" -ge 60 ] && [ "${#key}" -le 80 ] || usage_error "--key must have 60 to 80 characters"
+[ "${#key}" -ge 60 ] || usage_error "--key must have 60 to 80 characters"
+[ "${#key}" -le 80 ] || usage_error "--key must have 60 to 80 characters"
 
 keys=$HOME/.ssh/authorized_keys
 config=$HOME/.config/sfy-web/config.toml

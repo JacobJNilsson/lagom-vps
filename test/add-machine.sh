@@ -53,7 +53,8 @@ run_am --dry-run
 [ "$rc" = 0 ] || fail "--dry-run exited $rc: $out"
 assert_has "$out" "would write: $config"
 assert_has "$out" "would run: systemctl --user restart"
-cmp -s "$config" "$tmp/config.old" && cmp -s "$keys" "$tmp/keys.old" || fail "a file changed"
+cmp -s "$config" "$tmp/config.old" || fail "config.toml changed"
+cmp -s "$keys" "$tmp/keys.old" || fail "authorized_keys changed"
 [ "$(ls -A "${config%/*}")" = config.toml ] || fail "--check or --dry-run left a file"
 [ "$(restarts)" = 0 ] || fail "--check or --dry-run restarted"
 
@@ -138,7 +139,8 @@ cp "$config" "$tmp/config.added"
 run_am --key "$other_key"
 [ "$rc" = 1 ] || fail "another key exited $rc, want 1: $out"
 assert_has "$out" "already has another key for second"
-cmp -s "$keys" "$tmp/keys.added" && cmp -s "$config" "$tmp/config.added" || fail "a file changed"
+cmp -s "$keys" "$tmp/keys.added" || fail "authorized_keys changed"
+cmp -s "$config" "$tmp/config.added" || fail "config.toml changed"
 [ "$(restarts)" = 0 ] || fail "another key restarted"
 
 # Bad values are usage errors.
