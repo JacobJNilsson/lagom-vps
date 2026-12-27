@@ -10,6 +10,6 @@ esac
 head -n 1 "$FAKE_STATE/link" >"$FAKE_STATE/link-now" 2>/dev/null
 sed 1d "$FAKE_STATE/link" >"$FAKE_STATE/link-rest" 2>/dev/null
 mv "$FAKE_STATE/link-rest" "$FAKE_STATE/link"
-read -r age state <"$FAKE_STATE/link-now" || exit 1
+read -r age _ <"$FAKE_STATE/link-now" || exit 1
 [ -n "$age" ] || exit 1
 printf ' 5151 %s ssh\n' "$age"
