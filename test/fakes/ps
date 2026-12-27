@@ -1,0 +1,15 @@
+#!/bin/sh
+# Fake ps for the children of the pid 4242. Each call takes one line of $FAKE_STATE/link, so
+# each poll sees the next state. A line is "AGE STATE", and an empty line means no ssh child.
+# The line stays in $FAKE_STATE/link-now for the fake ss.
+printf 'ps %s\n' "$*" >>"$FAKE_LOG"
+case " $* " in
+*" --ppid 4242 "*) ;;
+*) exit 1 ;;
+esac
+head -n 1 "$FAKE_STATE/link" >"$FAKE_STATE/link-now" 2>/dev/null
+sed 1d "$FAKE_STATE/link" >"$FAKE_STATE/link-rest" 2>/dev/null
+mv "$FAKE_STATE/link-rest" "$FAKE_STATE/link"
+read -r age state <"$FAKE_STATE/link-now" || exit 1
+[ -n "$age" ] || exit 1
+printf ' 5151 %s ssh\n' "$age"

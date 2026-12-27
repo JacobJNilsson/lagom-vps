@@ -1,5 +1,6 @@
 #!/bin/sh
-# Test vps/node-link.sh: write the agent's files once, and keep the key and foreign lists.
+# Test vps/node-link.sh: write the agent's files once, keep the key and foreign lists, start
+# the agent and accept only a link that stays up.
 set -eu
 # shellcheck source=harness.sh
 . "$(dirname "$0")/harness.sh"
@@ -7,6 +8,7 @@ set -eu
 script=$repo/vps/node-link.sh
 HOME=$tmp/home
 export HOME
+unset XDG_RUNTIME_DIR
 
 host=203.0.113.10
 host_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTests"
@@ -35,7 +37,11 @@ modes() {
 fresh_vps
 apply --check
 [ "$rc" = 1 ] || fail "fresh --check exited $rc, want 1: $out"
-[ "$(printf '%s\n' "$out" | grep -c '^MISSING: ')" = 5 ] || fail "want five MISSING lines: $out"
+[ "$(printf '%s\n' "$out" | grep -c '^MISSING: ')" = 6 ] || fail "want six MISSING lines: $out"
+# Without the unit, the check reports the unit once and looks at no agent and no link.
+[ "$(printf '%s\n' "$out" | grep -c '^MISSING: .*unit')" = 1 ] || fail "want one line on the unit: $out"
+assert_lacks "$out" "link to the server"
+log_lacks "^(ps|ss) "
 apply --dry-run
 [ "$rc" = 0 ] || fail "--dry-run exited $rc: $out"
 assert_has "$out" "would write: $unit_file"
@@ -53,8 +59,7 @@ sfy = \"$HOME/.local/bin/sfy\"" ] || fail "wrong agent.toml: $(cat "$dir/agent.t
 [ "$(cat "$sfy_config")" = "deny_read = [$list, \"~/.config/sfy-web\"]" ] || fail "wrong sfy config"
 grep -qxF 'ExecStart=%h/.local/bin/sfy-web agent' "$unit_file" || fail "wrong unit"
 [ ! -e "$HOME/.ssh" ] || fail "the run touched ~/.ssh"
-apply --check
-[ "$rc" = 0 ] || fail "--check after a run exited $rc: $out"
+log_lacks "^systemctl .*(enable|start)"
 
 # A second run keeps the key and changes nothing. It repairs a wider mode.
 echo "kept key" >"$dir/id_ed25519"
@@ -99,10 +104,129 @@ apply
 [ "$rc" = 0 ] || fail "a list with the folder exited $rc: $out"
 
 # Bad values are usage errors.
-for bad in "--server-port 70000" "--server-user a@b" "--server-host a_b" "--host-key ssh-rsa"; do
+for bad in "--server-port 70000" "--server-user a@b" "--server-host a_b" "--host-key ssh-rsa" "--start --check"; do
 	# shellcheck disable=SC2086
 	apply $bad
 	[ "$rc" = 2 ] || fail "$bad exited $rc, want 2: $out"
 done
+
+# --- start, link and --check ---------------------------------------------
+
+started=$FAKE_STATE/started-sfy-web-agent.service
+
+# linked_vps: a VPS with the agent's files and binary, all older than any start of the agent.
+linked_vps() {
+	fresh_vps
+	apply
+	echo "fake private key" >"$dir/id_ed25519"
+	mkdir -p "$HOME/.local/bin"
+	echo "fake binary" >"$HOME/.local/bin/sfy-web"
+	chmod 755 "$HOME/.local/bin/sfy-web"
+	touch -d '2020-01-01' "$HOME/.local/bin/sfy-web" "$dir/agent.toml" "$dir/known_hosts" \
+		"$dir/id_ed25519" "$unit_file"
+	reset_log
+}
+
+running() {
+	: >"$FAKE_STATE/svc-sfy-web-agent.service"
+	touch -d "$1" "$started"
+}
+
+start_agent() {
+	rc=0
+	out=$(sh "$script" --start --server-host "$host" "$@" 2>&1) || rc=$?
+}
+
+# link STATE...: add one line per poll to the fake link.
+link() {
+	printf '%s\n' "$@" >>"$FAKE_STATE/link"
+}
+
+# cycle STATE LAST: 70 polls of an ssh child whose age rises to LAST and starts again at 0.
+cycle() {
+	awk -v state="$1" -v period="$(($2 + 5))" \
+		'BEGIN { for (i = 0; i < 70; i++) print (i * 5) % period, state }' >"$FAKE_STATE/link"
+}
+
+polls() {
+	grep -c '^ps ' "$FAKE_LOG"
+}
+
+# Early refusals after a restart end with a link that stays up.
+linked_vps
+link "3 est" "8 est" "" "2 est"
+awk 'BEGIN { for (age = 0; age <= 95; age += 5) print age, "est" }' >>"$FAKE_STATE/link"
+start_agent
+[ "$rc" = 0 ] || fail "--start exited $rc: $out"
+assert_has "$out" "^ok: the link stays up$"
+assert_has "$out" "^The link is not up yet \(30 s of 300 s\)\.$"
+[ "$(polls)" = 23 ] || fail "want success at the first age of 90, got $(polls) polls"
+log_has "^systemctl --user daemon-reload \(XDG_RUNTIME_DIR=/run/user/$(id -u)\)$"
+log_has "^systemctl --user enable sfy-web-agent.service "
+log_has "^systemctl --user start sfy-web-agent.service "
+log_has "^ss -Htnp state established dport = :22$"
+
+# Ssh children that never reach 90 s fail at 300 s and show the journal.
+linked_vps
+cycle est 40
+echo "nodeagent: link ended (refused)" >"$FAKE_STATE/journal"
+start_agent
+[ "$rc" = 1 ] || fail "short links exited $rc, want 1: $out"
+assert_has "$out" "\(300 s of 300 s\)"
+assert_has "$out" "nodeagent: link ended"
+assert_has "$out" "did not stay up within 300 s"
+[ "$(polls)" = 61 ] || fail "want 61 polls, got $(polls)"
+log_has "^journalctl --user -u sfy-web-agent.service -n 5 "
+
+# An ssh child that waits for an answer is no link at any age.
+linked_vps
+cycle syn 125
+start_agent --server-port 2222
+[ "$rc" = 1 ] || fail "a silent server exited $rc, want 1: $out"
+log_has "^ss -Htnp state established dport = :2222$"
+
+# --check looks once and wants an established connection and an age of 90 s.
+linked_vps
+running now
+for state in "120 syn" "40 est" "89 est" ""; do
+	echo "$state" >"$FAKE_STATE/link"
+	apply --check
+	[ "$rc" = 1 ] || fail "--check at '$state' exited $rc, want 1: $out"
+	assert_has "$out" "^MISSING: the link to the server stays up$"
+done
+echo "90 est" >"$FAKE_STATE/link"
+apply --check
+[ "$rc" = 0 ] || fail "--check with a link exited $rc: $out"
+log_lacks "^(sleep|journalctl) |^systemctl .*(enable|start|restart) "
+
+# A file that changed after the start of the agent gives one restart.
+for file in "$HOME/.local/bin/sfy-web" "$dir/agent.toml" "$dir/known_hosts" "$dir/id_ed25519" "$unit_file"; do
+	linked_vps
+	running '2021-01-01'
+	touch "$file"
+	echo "90 est" >"$FAKE_STATE/link"
+	apply --check
+	[ "$rc" = 1 ] || fail "--check with a newer $file exited $rc, want 1: $out"
+	assert_has "$out" "^MISSING: the agent started after"
+	echo "90 est" >"$FAKE_STATE/link"
+	start_agent
+	[ "$rc" = 0 ] || fail "--start with a newer $file exited $rc: $out"
+	[ "$(grep -c '^systemctl --user restart ' "$FAKE_LOG")" = 1 ] || fail "want one restart for $file"
+done
+
+# An agent that started after every file keeps running.
+linked_vps
+running '2021-01-01'
+echo "90 est" >"$FAKE_STATE/link"
+start_agent
+[ "$rc" = 0 ] || fail "--start with a current agent exited $rc: $out"
+log_lacks "^systemctl --user (start|restart) "
+
+# --dry-run starts nothing and does not wait.
+linked_vps
+start_agent --dry-run
+[ "$rc" = 0 ] || fail "--start --dry-run exited $rc: $out"
+assert_has "$out" "would run: systemctl --user start sfy-web-agent.service"
+log_lacks "^(ps|ss) |^systemctl --user (daemon-reload|enable|start) "
 
 printf 'node-link: ok\n'

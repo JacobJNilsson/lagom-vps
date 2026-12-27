@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fake journalctl: print $FAKE_STATE/journal.
+printf 'journalctl %s\n' "$*" >>"$FAKE_LOG"
+cat "$FAKE_STATE/journal" 2>/dev/null
+exit 0
