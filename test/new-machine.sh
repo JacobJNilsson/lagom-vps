@@ -9,7 +9,14 @@ export OS_RELEASE="$tmp/os-release"
 printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$OS_RELEASE"
 export FAKE_IPTABLES_FILE="$repo/test/fixtures/iptables-stock.txt"
 export FAKE_LAGOM_INSTALL="$repo/test/fixtures/fake-lagom-install.sh"
-export FAKE_LAGOM_ROOT_INSTALL="$repo/test/fixtures/fake-lagom-root-install.sh"
+# As lagom-factory's install.sh does, this one puts lfy and lagom-trust in ~/.local/bin.
+export FAKE_LAGOM_ROOT_INSTALL="$tmp/lagom-root-install.sh"
+{
+	cat "$repo/test/fixtures/fake-lagom-root-install.sh"
+	# shellcheck disable=SC2016
+	printf 'mkdir -p "$HOME/.local/bin" && cp "%s/lfy" "%s/lagom-trust" "$HOME/.local/bin/"\n' \
+		"$repo/test/fixtures/home-bin" "$repo/test/fixtures/home-bin"
+} >"$FAKE_LAGOM_ROOT_INSTALL"
 export FAKE_LAGOM_APPARMOR="$tmp/bwrap-profile"
 echo "profile bwrap {}" >"$FAKE_LAGOM_APPARMOR"
 fake_release
@@ -24,19 +31,28 @@ export HOME
 mkdir -p "$HOME"
 
 vps_home=$FAKE_STATE/hosts/vps
+srv_home=$FAKE_STATE/hosts/srv
 dropin=$LAGOM_ROOT/etc/ssh/sshd_config.d/10-keys-only.conf
+export FAKE_HOSTKEY=AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTests
 
-# fresh_pair: a VPS with a key and no host setup, and a server.
+# fresh_pair: a VPS with a key and no host setup, and a server that runs sfy-web.
 fresh_pair() {
 	reset_state
-	mkdir -p "$LAGOM_ROOT/tmp" "$vps_home/.ssh" "$FAKE_STATE/hosts/srv"
+	mkdir -p "$LAGOM_ROOT/tmp" "$LAGOM_ROOT/etc/ssh" "$vps_home/.ssh" "$srv_home/.local/bin"
 	echo "ssh-ed25519 AAAAfake placeholder" >"$vps_home/.ssh/authorized_keys"
 	export LAGOM_HOME="$vps_home"
 	: >"$FAKE_STATE/svc-netfilter-persistent"
 	fake_downloads
+	echo "ssh-ed25519 $FAKE_HOSTKEY root@server" >"$LAGOM_ROOT/etc/ssh/ssh_host_ed25519_key.pub"
+	echo "fake sfy-web" >"$srv_home/sfy-web"
+	ln -s "$srv_home/sfy-web" "$srv_home/.local/bin/sfy-web"
+	: >"$FAKE_STATE/svc-sfy-web.service"
+	touch "$FAKE_STATE/started-sfy-web.service"
 }
 
+# The link of the agent is up at the first look.
 run_nm() {
+	echo "90 est" >"$FAKE_STATE/link"
 	rc=0
 	out=$(sh "$script" --vps vps --server srv --name second --factory work "$@" 2>&1) || rc=$?
 }
@@ -67,10 +83,15 @@ assert_has "$out" "^MISSING: the GitHub CLI"
 assert_has "$out" "^MISSING: Claude Code is not installed on the VPS"
 assert_has "$out" "^MISSING: no global git identity"
 assert_has "$out" "^MISSING: lagom-factory is not cloned"
-log_lacks "agent-tools.sh\" '--no-check'|^ssh -t "
+assert_has "$out" "^MISSING: the VPS has the server's sfy-web"
+assert_has "$out" "^MISSING: .*agent.toml names the server"
+assert_has "$out" "^MISSING: the folder ~/work exists"
+assert_has "$out" "^MISSING: config.toml lists the machine second"
+log_lacks "agent-tools.sh\" '--no-check'|^ssh -t |sfy-web\"\.new|node-link.sh\" '--start'"
 untouched || fail "--check wrote under the VPS home"
+[ -z "$(find "$srv_home/.ssh" "$srv_home/.config" 2>/dev/null)" ] || fail "--check wrote under the server home"
 log_has "^ssh vps rm -rf '"
-log_lacks "$changes"
+log_lacks "$changes|^systemctl --user (start|restart) "
 
 # --dry-run changes nothing.
 reset_log
@@ -79,15 +100,21 @@ run_nm --dry-run
 assert_has "$out" "would run: sudo apt-get update"
 untouched || fail "--dry-run wrote under the VPS home"
 [ ! -e "$dropin" ] || fail "--dry-run wrote the drop-in"
-log_lacks "$changes"
+log_lacks "$changes|sfy-web\"\.new|^systemctl --user (start|restart) "
+assert_has "$out" "would run: systemctl --user start sfy-web-agent.service"
+[ ! -e "$srv_home/.ssh" ] || fail "--dry-run wrote under the server home"
 
-# A run walks the five steps.
+# A run walks the eight steps.
 reset_log
 run_nm --label "Second user"
 [ "$rc" = 0 ] || fail "the run exited $rc: $out"
-[ "$(printf '%s\n' "$out" | sed -n 's/^== \([0-9]\) of 5.*/\1/p' | tr -d '\n')" = 12345 ] || fail "wrong steps: $out"
+[ "$(printf '%s\n' "$out" | sed -n 's/^== \([0-9]\) of 8.*/\1/p' | tr -d '\n')" = 12345678 ] || fail "wrong steps: $out"
+assert_has "$out" "^DONE. Open sfy-web. The factory shows as second-lfy-work.$"
+cmp -s "$srv_home/sfy-web" "$vps_home/.local/bin/sfy-web" || fail "sfy-web was not copied"
+grep -q "sfy-web node second\" ssh-ed25519 AAAA.*0001 " "$srv_home/.ssh/authorized_keys" || fail "no key on the server"
 assert_has "$out" "^PERSON: The owner of the Claude account logs in now"
 log_has "^ssh -t vps .*claude auth login$"
+log_has "sfy-web\"\.new"
 log_lacks "gh auth login"
 assert_has "$out" "^ok: Claude is logged in$"
 assert_has "$out" "^note: GitHub is not logged in"
@@ -99,13 +126,20 @@ order=$(sed -n 's/^ssh vps sh .*\/vps\/\(agent-tools\|git-identity\)\.sh" \(.*\)
 git-identity '--machine' 'second' '--name' 'Second user'
 agent-tools '--check' '--gh-optional'" ] || fail "wrong order of the lagom scripts: $order"
 assert_has "$out" "^note: host key of the VPS: ssh-ed25519 SHA256:received-by-client$"
-log_lacks "ssh_host_ed25519_key"
+log_lacks "^ssh vps .*ssh_host_ed25519_key"
 assert_has "$out" "^ok: a new login to the VPS works"
 [ -f "$dropin" ] || fail "SSH is not hardened"
 [ -f "$vps_home/.local/share/lagom-vps/vps/host-setup.sh" ] || fail "the scripts are not on the VPS"
 [ -z "$(ls -A "$LAGOM_ROOT/tmp")" ] || fail "the control folder stayed"
 
-# --check on a set-up VPS passes and runs the scripts of this clone.
+# A second run changes nothing: no file, no copy of the binary and no restart.
+reset_log
+run_nm --label "Second user"
+[ "$rc" = 0 ] || fail "the second run exited $rc: $out"
+assert_lacks "$out" "^changed:"
+log_lacks "sfy-web\"\.new|^systemctl --user (start|restart) |^tmux "
+
+# --check on a set-up pair passes and runs the scripts of this clone.
 echo 'echo stale-marker' >"$vps_home/.local/share/lagom-vps/vps/host-setup.sh"
 run_nm --check
 [ "$rc" = 0 ] || fail "--check after a run exited $rc: $out"
@@ -170,5 +204,49 @@ run_nm
 run_nm
 [ "$rc" = 1 ] || fail "a failed undo exited $rc, want 1: $out"
 assert_has "$out" "undo failed too. On the VPS, remove /etc/ssh/sshd_config.d/10-keys-only.conf"
+
+# A host key that the VPS sees and the server does not show stops before the server changes.
+# So does a server that the VPS cannot reach. --server-address names another address.
+fresh_pair
+echo "ssh-ed25519 AAAAotherkey root@server" >"$LAGOM_ROOT/etc/ssh/ssh_host_ed25519_key.pub"
+run_nm --server-address 203.0.113.99
+[ "$rc" = 1 ] || fail "another host key exited $rc, want 1: $out"
+assert_has "$out" "host key that the VPS sees at 203.0.113.99:22 differs"
+log_has "^ssh-keyscan -t ed25519 -p 22 203.0.113.99$"
+log_lacks "server/|node-link"
+[ ! -e "$srv_home/.ssh" ] || fail "the server changed"
+: >"$FAKE_STATE/keyscan-down"
+run_nm
+[ "$rc" = 1 ] || fail "no keyscan answer exited $rc, want 1: $out"
+assert_has "$out" "cannot reach SSH on the server at 203.0.113.10:22"
+
+# A lead that does not start opens in tmux on the VPS, where plain lfy runs it in place.
+fresh_pair
+: >"$FAKE_STATE/lead-fails"
+run_nm
+[ "$rc" = 0 ] || fail "a lead that needs an answer exited $rc: $out"
+log_has "^ssh -t vps tmux new-session -s lfy-work-first "
+log_has "^lfy in-place "
+assert_has "$out" "^DONE\."
+
+# With --no-login, the command opens no terminal and prints the line that a person runs.
+fresh_pair
+: >"$FAKE_STATE/lead-fails"
+: >"$vps_home/.fake-claude"
+run_nm --no-login
+[ "$rc" = 3 ] || fail "--no-login with a lead exited $rc, want 3: $out"
+assert_has "$out" "^        ssh -t vps 'tmux new-session -s lfy-work-first "
+log_lacks "^ssh -t |^tmux new-session"
+
+# A session that is there is opened again. A lead that stays not ready stops the command.
+rm "$FAKE_STATE/lead-fails"
+: >"$FAKE_STATE/lead-waits"
+: >"$FAKE_STATE/tmux-lfy-work-first"
+reset_log
+run_nm
+[ "$rc" = 1 ] || fail "a waiting lead exited $rc, want 1: $out"
+assert_has "$out" "^PERSON: The lead of lfy-work needs an answer in its terminal.$"
+log_has "^ssh -t vps tmux attach -t lfy-work-first$"
+log_lacks "^tmux new-session"
 
 printf 'new-machine: ok\n'
