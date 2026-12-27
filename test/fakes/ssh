@@ -1,11 +1,12 @@
 #!/bin/sh
 # Fake ssh. It runs the command with sh in $FAKE_STATE/hosts/DEST, with that folder as HOME,
-# and passes standard input through. It logs "ssh DEST COMMAND" and refuses a call without
-# BatchMode=yes. It fails when $FAKE_STATE/ssh-down-DEST exists. A call with ControlPath=none,
+# and passes standard input through. It logs "ssh DEST COMMAND", or "ssh -t DEST COMMAND" for
+# a call with a terminal, and refuses a call without BatchMode=yes. It fails when $FAKE_STATE/ssh-down-DEST exists. A call with ControlPath=none,
 # which is a new login, also fails when $FAKE_STATE/login-fails-DEST exists. With -E FILE it
 # writes the debug line of the host key to FILE. A call with -E is not a new-login test.
 opts=
 log=
+tty=
 while [ "$#" -gt 0 ]; do
 	case $1 in
 	-v) shift ;;
@@ -18,14 +19,18 @@ while [ "$#" -gt 0 ]; do
 		shift 2
 		;;
 	-p | -F) shift 2 ;;
-	-t | -T) shift ;;
+	-t)
+		tty=' -t'
+		shift
+		;;
+	-T) shift ;;
 	-O) exit 0 ;;
 	*) break ;;
 	esac
 done
 dest=$1
 shift
-printf 'ssh %s %s\n' "$dest" "$*" >>"$FAKE_LOG"
+printf 'ssh%s %s %s\n' "$tty" "$dest" "$*" >>"$FAKE_LOG"
 case $opts in
 *BatchMode=yes*) ;;
 *)

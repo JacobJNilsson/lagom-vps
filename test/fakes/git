@@ -2,8 +2,17 @@
 # Fake git. "clone URL DIR" creates DIR/.git and copies the fake installers named by
 # FAKE_LAGOM_INSTALL to DIR/machine/install.sh and FAKE_LAGOM_ROOT_INSTALL to DIR/install.sh.
 # Neither copy has an execute bit. It copies the file named by FAKE_LAGOM_APPARMOR to
-# DIR/machine/apparmor/bwrap. Other calls only log.
+# DIR/machine/apparmor/bwrap. "config --global KEY [VALUE]" reads or writes
+# $HOME/.fake-git-KEY, and a read of an unset key fails. Other calls only log.
 printf 'git %s\n' "$*" >>"$FAKE_LOG"
+if [ "$1 ${2:-}" = "config --global" ]; then
+	if [ "$#" -ge 4 ]; then
+		printf '%s\n' "$4" >"$HOME/.fake-git-$3"
+		exit 0
+	fi
+	cat "$HOME/.fake-git-$3" 2>/dev/null
+	exit
+fi
 if [ "$1" = clone ]; then
 	dir=$3
 	mkdir -p "$dir/.git" "$dir/machine"
