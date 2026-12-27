@@ -40,6 +40,7 @@ case $dir in
 esac
 
 folder=$HOME/$dir
+shown='~'/$dir
 list=$HOME/.config/lagom-vps/autostart
 unit=lagom-factories.service
 unit_file=$HOME/.config/systemd/user/$unit
@@ -101,9 +102,9 @@ fix="vps/first-factory.sh --factory $dir"
 ensure "the folder ~/$dir exists" folder_ok folder_apply "$fix"
 if [ "$check" = 0 ]; then
 	run lagom-trust add "$folder"
-	[ "$dry_run" = 1 ] || ok "~/$dir is trusted"
+	[ "$dry_run" = 1 ] || ok "$shown is trusted"
 fi
-ensure "~/$dir is on the autostart list" list_ok list_apply "$fix"
+ensure "$shown is on the autostart list" list_ok list_apply "$fix"
 ensure "the unit $unit is current" unit_ok unit_apply "$fix"
 ensure "$unit starts the factories at boot" enabled_ok enabled_apply "$fix"
 
