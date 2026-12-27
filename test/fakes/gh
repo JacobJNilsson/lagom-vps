@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fake gh. "auth status" passes when $HOME/.fake-gh exists.
+printf 'gh %s\n' "$*" >>"$FAKE_LOG"
+if [ "$*" = "auth status" ]; then
+	[ -e "$HOME/.fake-gh" ]
+fi

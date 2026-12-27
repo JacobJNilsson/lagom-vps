@@ -29,9 +29,11 @@ vps/agent-tools.sh
 The script needs no sudo. It does two things:
 
 1. It clones lagom-factory into `~/src/lagom-factory`, or runs `git pull --ff-only` when the clone exists. It tracks the default branch. Use `--lagom-dir DIR` to pick another folder.
-2. It runs `machine/install.sh --clone-skills`, then `machine/install.sh --check --multiplexer tmux`.
+2. It runs `machine/install.sh --clone-skills`, then lagom-factory's `install.sh`, then `machine/install.sh --check --multiplexer tmux`. It runs each with `sh`.
 
 `--check` on this script runs only lagom-factory's check and passes its exit code through. It lists each missing item with its fix. `--multiplexer rex` swaps tmux for Rex.
+
+`--no-check` installs without the check. `--gh-optional` is for a machine without a GitHub login: the missing `workflow` scope of the gh token shows as a note and does not fail the check. With a gh login, the missing scope still fails it.
 
 The run ends with `ok: nothing is missing` from lagom-factory's check. If it lists items, fix them in order and run the script again. A second run is safe.
 
