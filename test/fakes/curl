@@ -1,17 +1,35 @@
 #!/bin/sh
-# Fake curl. Writes one line of canned content to the -o file, or to stdout without -o.
+# Fake curl. Writes canned content to the -o file, or to stdout without -o. The content is
+# the file $FAKE_STATE/curl-body-HOST for the host of the URL. When that is a folder, it is
+# the file in it that has the name of the URL's last segment. Without either, it is one line.
 printf 'curl %s\n' "$*" >>"$FAKE_LOG"
 out=
 prev=
+url=
 for arg in "$@"; do
 	if [ "$prev" = -o ]; then
 		out=$arg
 	fi
+	case $arg in
+	https://*) url=$arg ;;
+	esac
 	prev=$arg
 done
+host=${url#https://}
+body=$FAKE_STATE/curl-body-${host%%/*}
+if [ -d "$body" ]; then
+	body=$body/${url##*/}
+fi
+emit() {
+	if [ -f "$body" ]; then
+		cat "$body"
+	else
+		echo "fake content"
+	fi
+}
 if [ -n "$out" ]; then
-	echo "fake content" >"$out"
+	emit >"$out"
 else
-	echo "fake content"
+	emit
 fi
 exit 0

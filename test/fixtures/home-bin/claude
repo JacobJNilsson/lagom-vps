@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stand-in for Claude Code in ~/.local/bin. "auth login" logs in, "auth status" reports it.
+printf 'claude %s\n' "$*" >>"$FAKE_LOG"
+case $* in
+--version) echo "1.0.0 (Claude Code)" ;;
+"auth login") : >"$HOME/.fake-claude" ;;
+"auth status") [ -e "$HOME/.fake-claude" ] ;;
+esac

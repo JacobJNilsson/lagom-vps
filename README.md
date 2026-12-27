@@ -30,14 +30,14 @@ Run these after you have an Oracle account. The docs explain each step and its r
 5. Prepare the host: `sudo vps/host-setup.sh`
 6. Limit SSH to keys, with a second session open: `sudo vps/ssh-harden.sh`
 7. Join your tailnet: `sudo vps/tailscale.sh`
-8. Do the manual steps in lagom-factory's [new-machine.md](https://github.com/JacobJNilsson/lagom-factory/blob/main/docs/new-machine.md), then run: `vps/agent-tools.sh`
+8. Install the tools: `vps/factory-tools.sh`. Do the other manual steps in [Stage 6](docs/06-agent-tools.md), then run: `vps/agent-tools.sh`
 
 Optional, after you prove the tailnet path: `laptop/close-public-ssh.sh` removes public SSH.
 
 ## What this repo does not do
 
 - It does not configure sfy factories. lagom-factory does that. Follow its [Start your first factory](https://github.com/JacobJNilsson/lagom-factory/blob/main/README.md#start-your-first-factory) section.
-- It does not copy lagom-factory's manual setup steps. It links them.
+- It does not log in to Claude or GitHub for you, and it installs no Go.
 - It does not install UFW or change iptables rules. Oracle warns against UFW on its images.
 - It keeps the default `ubuntu` user and creates no other user.
 - It does not install Node, Docker or other tools that lagom-factory does not need.

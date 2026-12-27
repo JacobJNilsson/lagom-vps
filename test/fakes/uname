@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake uname. It prints the content of $HOME/.fake-arch when that file exists, else aarch64.
+cat "$HOME/.fake-arch" 2>/dev/null || echo aarch64

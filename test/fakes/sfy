@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake sfy. "--version" prints $FAKE_STATE/sfy-version. "hooks install" writes the hook command.
+printf 'sfy %s\n' "$*" >>"$FAKE_LOG"
+case $* in
+--version) cat "$FAKE_STATE/sfy-version" ;;
+"hooks install")
+	mkdir -p "$HOME/.claude"
+	echo '{"command": "sfy hook --user"}' >"$HOME/.claude/settings.json"
+	;;
+esac

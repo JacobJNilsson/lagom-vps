@@ -4,6 +4,15 @@ This stage hands the machine to lagom-factory. `vps/agent-tools.sh` clones lagom
 
 lagom-factory's [new-machine.md](https://github.com/JacobJNilsson/lagom-factory/blob/main/docs/new-machine.md) is the source of truth. Read its Linux list before you run the script. The list was read on 2026-11-19 and may have changed since.
 
+## Install the tools
+
+```sh
+vps/factory-tools.sh --check
+vps/factory-tools.sh
+```
+
+This script is the way to do steps 1, 3, 4 and 6 of lagom-factory's Linux list: the apt packages with `gh`, the AppArmor profile, Claude Code and sfy. It also clones lagom-factory and runs `sfy hooks install`. Run it as your own user. It uses sudo for system files, logs in to nothing and installs no Go.
+
 ## Do the manual steps first
 
 lagom-factory's installer installs Go tools and links skills. It installs no apt packages, no Go, no Claude Code and no sfy. Without Go, it stops at once. Work through the Linux list in [new-machine.md](https://github.com/JacobJNilsson/lagom-factory/blob/main/docs/new-machine.md) up to the installer step:
@@ -16,6 +25,8 @@ lagom-factory's installer installs Go tools and links skills. It installs no apt
 6. The `PATH` entries for `~/.local/bin`, `/usr/local/go/bin` and `~/go/bin`.
 7. A global git identity.
 8. `gh auth login`, with the `workflow` scope.
+
+`vps/factory-tools.sh` does items 1, 2 and 5, installs Claude Code from item 3 and installs tmux from item 4. The rest is yours.
 
 Four of these need you: the `claude` login, `gh auth login`, the git identity and the choice of terminal tool. This repo uses tmux by default. It is one apt package, and Rex has no public Linux install doc. If you use Rex, install it and pass `--multiplexer rex` below. lagom-factory's [No Rex? Use tmux](https://github.com/JacobJNilsson/lagom-factory/blob/main/README.md#no-rex-use-tmux) section covers the tmux setup.
 

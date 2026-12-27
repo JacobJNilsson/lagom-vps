@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake apparmor_parser. It only logs.
+printf 'apparmor_parser %s\n' "$*" >>"$FAKE_LOG"
