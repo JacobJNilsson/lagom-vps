@@ -52,4 +52,43 @@ if parse_common_flag --check; then :; else fail "--check not parsed"; fi
 [ "$check" = 1 ] || fail "check not set"
 if parse_common_flag --other; then fail "--other parsed"; fi
 
+# put_own writes as the current user, in the current shell, so changed=1 reaches the caller.
+own=$tmp/home/.config/example/file.conf
+printf 'one\n' >"$tmp/in"
+reset_log
+changed=0
+put_own "$own" 0600 <"$tmp/in" >"$tmp/out"
+assert_has "$(cat "$tmp/out")" "^changed: "
+[ "$changed" = 1 ] || fail "put_own did not set changed"
+[ "$(cat "$own")" = one ] || fail "put_own did not write the file"
+[ "$(stat -c %a "$own")" = 600 ] || fail "put_own set the wrong mode"
+[ "$(ls -A "${own%/*}")" = file.conf ] || fail "put_own left a temp file"
+log_lacks "^sudo"
+changed=0
+put_own "$own" 0600 <"$tmp/in" >"$tmp/out"
+assert_has "$(cat "$tmp/out")" "^ok: .* is current"
+[ "$changed" = 0 ] || fail "put_own changed an identical file"
+
+dry_run=1
+out=$(printf 'two\n' | put_own "$own" 0600)
+assert_has "$out" "^would write: "
+[ "$(cat "$own")" = one ] || fail "put_own wrote under --dry-run"
+dry_run=0
+
+# use_local_bin puts the folder first once.
+old_path=$PATH
+use_local_bin
+use_local_bin
+[ "$PATH" = "$HOME/.local/bin:$old_path" ] || fail "use_local_bin gave PATH=$PATH"
+PATH=$old_path
+
+# user_bus fills in an unset XDG_RUNTIME_DIR and keeps a set one.
+unset XDG_RUNTIME_DIR
+user_bus
+[ "$XDG_RUNTIME_DIR" = "/run/user/$(id -u)" ] || fail "user_bus did not set XDG_RUNTIME_DIR"
+sh -c '[ -n "${XDG_RUNTIME_DIR:-}" ]' || fail "user_bus did not export XDG_RUNTIME_DIR"
+XDG_RUNTIME_DIR=$tmp/bus
+user_bus
+[ "$XDG_RUNTIME_DIR" = "$tmp/bus" ] || fail "user_bus replaced a set XDG_RUNTIME_DIR"
+
 printf 'lib-common: ok\n'
