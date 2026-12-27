@@ -12,24 +12,14 @@ echo "profile bwrap {}" >"$FAKE_LAGOM_APPARMOR"
 HOME=$tmp/home
 export HOME
 
-sfy=sfy_0.35.1_linux_arm64.tar.gz
-release=$tmp/release
-mkdir -p "$release"
-cp "$repo/test/fakes/sfy" "$release/sfy"
-tar -czf "$release/$sfy" -C "$release" sfy
-(cd "$release" && sha256sum "$sfy" >checksums.txt)
+fake_release
 
 # fresh_machine: a machine with no tools, whose downloads come from this test.
 fresh_machine() {
 	reset_state
 	rm -rf "$HOME"
 	mkdir -p "$HOME"
-	echo 0.35.1 >"$FAKE_STATE/sfy-version"
-	# shellcheck disable=SC2016
-	printf 'mkdir -p "$HOME/.local/bin"\ninstall -m 0755 "%s" "$HOME/.local/bin/claude"\n' \
-		"$repo/test/fixtures/home-bin/claude" >"$FAKE_STATE/curl-body-claude.ai"
-	mkdir "$FAKE_STATE/curl-body-github.com"
-	cp "$release/$sfy" "$release/checksums.txt" "$FAKE_STATE/curl-body-github.com/"
+	fake_downloads
 }
 
 run_ft() {

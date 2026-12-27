@@ -1,19 +1,23 @@
 #!/bin/sh
-# Prepare the host of a new VPS from your own computer. It works over SSH: it checks both
-# logins, copies the lagom-vps scripts to the VPS and runs the host setup there.
+# Prepare a new VPS from your own computer. It works over SSH: it checks both logins, copies
+# the lagom-vps scripts to the VPS, sets up the host, installs the tools and logs the VPS in.
 #
 # Usage: laptop/new-machine.sh [--check] [--dry-run] --vps LOGIN --server LOGIN --name NAME
-#                              --factory DIR
+#                              --factory DIR [--label TEXT] [--github] [--no-login]
 #   --vps LOGIN      SSH login of the new VPS, for example ubuntu@203.0.113.7
 #   --server LOGIN   SSH login of your sfy-web server
 #   --name NAME      machine name: 1 to 16 of a-z, 0-9 and -
 #   --factory DIR    folder name of the first factory: a-z, 0-9 and -
+#   --label TEXT     display name of the machine's owner (default: the machine name)
+#   --github         also log the VPS in to GitHub
+#   --no-login       open no login. Exit 3 with the command that the account's owner runs.
 #   --check          check the VPS, change nothing on it, exit 1 when anything is missing
-#   --dry-run        print what the VPS scripts would change
+#   --dry-run        print what the VPS scripts would change, and open no login
 #
-# --name and --factory are checked before the first SSH call. No step reads them.
-# A login is an address or a name from your SSH config. Exit codes: 0 done, 1 error,
-# 2 usage error. A second run changes only what is missing.
+# A login is an address or a name from your SSH config. The account logins run in this
+# terminal, and the script keeps none of their output. --factory is checked before the first
+# SSH call, and no step reads it. Exit codes: 0 done, 1 error, 2 usage error, 3 waiting for a
+# login. A second run changes only what is missing.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -24,6 +28,9 @@ vps=
 server=
 name=
 factory=
+label=
+github=0
+no_login=0
 
 while [ "$#" -gt 0 ]; do
 	if parse_common_flag "$1"; then
@@ -31,13 +38,22 @@ while [ "$#" -gt 0 ]; do
 		continue
 	fi
 	case $1 in
-	--vps | --server | --name | --factory)
+	--github)
+		github=1
+		shift
+		;;
+	--no-login)
+		no_login=1
+		shift
+		;;
+	--vps | --server | --name | --factory | --label)
 		[ "$#" -ge 2 ] || usage_error "$1 needs a value"
 		case $1 in
 		--vps) vps=$2 ;;
 		--server) server=$2 ;;
 		--name) name=$2 ;;
 		--factory) factory=$2 ;;
+		--label) label=$2 ;;
 		esac
 		shift 2
 		;;
@@ -68,10 +84,24 @@ sh_quote() {
 ctl=$(mktemp -d "$root_prefix/tmp/lagom-vps.XXXXXX")
 stage_dir=
 
-# vps_ssh COMMAND...: ssh to the VPS over one shared connection.
-vps_ssh() {
-	ssh -o BatchMode=yes -o ControlMaster=auto -o ControlPath="$ctl/vps" -o ControlPersist=300 "$vps" "$@"
+# vps_mux ARG...: ssh over the one shared connection to the VPS.
+vps_mux() {
+	ssh -o BatchMode=yes -o ControlMaster=auto -o ControlPath="$ctl/vps" -o ControlPersist=300 "$@"
 }
+
+# vps_ssh COMMAND...: run COMMAND on the VPS.
+vps_ssh() {
+	vps_mux "$vps" "$@"
+}
+
+# vps_tty COMMAND...: like vps_ssh, with this terminal connected to COMMAND, for a login.
+vps_tty() {
+	vps_mux -t "$vps" "$@"
+}
+
+# A command over SSH has no ~/.local/bin on its PATH. The remote shell expands the variables.
+# shellcheck disable=SC2016
+on_path='PATH="$HOME/.local/bin:$PATH"'
 
 server_ssh() {
 	ssh -o BatchMode=yes "$server" "$@"
@@ -88,7 +118,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 step() {
-	printf '== %s of 3: %s\n' "$1" "$2"
+	printf '== %s of 5: %s\n' "$1" "$2"
 }
 
 # run_vps RUNNER SCRIPT ARG...: run a script of vps/ on the VPS with RUNNER, "sh" or "sudo sh".
@@ -161,7 +191,79 @@ stage_host() {
 	ok "a new login to the VPS works after ssh-harden.sh"
 }
 
+stage_tools() {
+	step 4 "Tools: packages, GitHub CLI, Claude Code, sfy, lagom-factory"
+	run_vps sh factory-tools.sh
+	# Step 5 runs lagom-factory's check, because it needs the git identity.
+	[ "$check" = 1 ] || run_vps sh agent-tools.sh --no-check
+}
+
+# logged_in STATUS: the VPS command STATUS succeeds. Its output names the account, so drop it.
+logged_in() {
+	vps_ssh "$on_path $1" >/dev/null 2>&1
+}
+
+# vps_login ACCOUNT STATUS LOGIN HINT: log the VPS in to ACCOUNT unless STATUS succeeds.
+# LOGIN runs in this terminal, and nothing reads its output.
+vps_login() {
+	if ! logged_in "$2"; then
+		if [ "$no_login" = 1 ]; then
+			printf 'PERSON: The owner of the %s account logs in. Run this, then run this command again:\n' "$1"
+			printf '        ssh -t %s %s\n' "$vps" "$3"
+			exit 3
+		fi
+		printf 'PERSON: The owner of the %s account logs in now.\n        %s\n' "$1" "$4"
+		vps_tty "$on_path $3" || true
+		logged_in "$2" || die "the VPS is not logged in to $1. Run the command again to retry."
+	fi
+	ok "$1 is logged in"
+}
+
+claude_login() {
+	if ! vps_ssh "$on_path command -v claude" >/dev/null; then
+		[ "$check" = 1 ] || die "Claude Code is not installed on the VPS."
+		miss "Claude Code is not installed on the VPS" "run laptop/new-machine.sh"
+	elif [ "$check" = 0 ]; then
+		vps_login Claude "claude auth status" "claude auth login" \
+			"Open the address below, log in, and paste the code here."
+	elif logged_in "claude auth status"; then
+		ok "Claude is logged in"
+	else
+		miss "Claude is not logged in" "ssh -t $vps claude auth login"
+	fi
+}
+
+# GitHub is optional, so a missing login is a note unless --github asks for one.
+github_login() {
+	if [ "$github" = 1 ] && [ "$check" = 0 ]; then
+		vps_login GitHub "gh auth status" \
+			"gh auth login --hostname github.com --git-protocol https --web --scopes workflow" \
+			"Open the address below on this computer and enter the one-time code."
+		vps_ssh "gh auth setup-git" || die "gh auth setup-git failed on the VPS."
+	elif logged_in "gh auth status"; then
+		ok "GitHub is logged in"
+	else
+		printf 'note: GitHub is not logged in. Add --github to log in now, or later.\n'
+	fi
+}
+
+stage_vps_logins() {
+	step 5 "Logins on the VPS"
+	if [ "$mode" = --dry-run ]; then
+		printf 'note: a dry run opens no login and skips the check of lagom-factory\n'
+	else
+		claude_login
+		github_login
+	fi
+	run_vps sh git-identity.sh --machine "$name" --name "${label:-$name}"
+	[ "$mode" != --dry-run ] || return 0
+	run_vps sh agent-tools.sh --check --gh-optional
+	[ "$check" = 1 ] || ok "lagom-factory's check passes"
+}
+
 stage_logins
 stage_copy
 stage_host
+stage_tools
+stage_vps_logins
 finish

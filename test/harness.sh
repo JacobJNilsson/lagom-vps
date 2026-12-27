@@ -30,6 +30,27 @@ reset_state() {
 	reset_log
 }
 
+# fake_release: build the sfy release archive and its checksums in $tmp/release. It sets sfy
+# to the archive's name.
+fake_release() {
+	sfy=sfy_0.35.1_linux_arm64.tar.gz
+	mkdir -p "$tmp/release"
+	cp "$repo/test/fakes/sfy" "$tmp/release/sfy"
+	tar -czf "$tmp/release/$sfy" -C "$tmp/release" sfy
+	(cd "$tmp/release" && sha256sum "$sfy" >checksums.txt)
+}
+
+# fake_downloads: the downloads of vps/factory-tools.sh come from the test. Run fake_release
+# first. The Claude Code installer copies the fake claude into ~/.local/bin.
+fake_downloads() {
+	echo 0.35.1 >"$FAKE_STATE/sfy-version"
+	# shellcheck disable=SC2016
+	printf 'mkdir -p "$HOME/.local/bin"\ninstall -m 0755 "%s" "$HOME/.local/bin/claude"\n' \
+		"$repo/test/fixtures/home-bin/claude" >"$FAKE_STATE/curl-body-claude.ai"
+	mkdir "$FAKE_STATE/curl-body-github.com"
+	cp "$tmp/release/$sfy" "$tmp/release/checksums.txt" "$FAKE_STATE/curl-body-github.com/"
+}
+
 # assert_has TEXT PATTERN: TEXT matches the extended regex PATTERN.
 assert_has() {
 	printf '%s\n' "$1" | grep -Eq -- "$2" || fail "expected /$2/ in:

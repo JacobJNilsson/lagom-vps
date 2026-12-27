@@ -1,6 +1,10 @@
 #!/bin/sh
-# Fake gh. "auth status" passes when $HOME/.fake-gh exists.
+# Fake gh. "auth status" passes when $HOME/.fake-gh exists, and "auth login" creates it.
+# "api user --jq" prints a fixed login or id.
 printf 'gh %s\n' "$*" >>"$FAKE_LOG"
-if [ "$*" = "auth status" ]; then
-	[ -e "$HOME/.fake-gh" ]
-fi
+case $* in
+"auth status") [ -e "$HOME/.fake-gh" ] ;;
+"auth login "*) : >"$HOME/.fake-gh" ;;
+"api user --jq .login") echo octo-user ;;
+"api user --jq .id") echo 1234 ;;
+esac
