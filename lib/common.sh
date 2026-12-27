@@ -15,6 +15,9 @@
 #   put_file PATH MODE         write stdin to PATH only when the content differs
 #                              (redirect with <, a pipe runs it in a subshell and hides changed)
 #   put_lines PATH MODE LINE...  like put_file, with the lines as arguments
+#   put_own PATH MODE          like put_file, for a file of the current user: no sudo, atomic rename
+#   use_local_bin              put $HOME/.local/bin first on PATH
+#   user_bus                   set XDG_RUNTIME_DIR when unset, for systemctl --user over SSH
 #   file_matches PATH          succeed when stdin equals the content of PATH
 #   require_os                 fail unless /etc/os-release says Ubuntu 24.04
 #
@@ -174,6 +177,48 @@ put_lines() {
 	printf '%s\n' "$@" >"$pl_tmp"
 	put_file "$pl_path" "$pl_mode" <"$pl_tmp"
 	rm -f "$pl_tmp"
+}
+
+# put_own PATH MODE: write stdin to PATH as the current user when the content differs.
+# The temp file lies next to PATH, so the rename is atomic and a crash leaves the old file.
+put_own() {
+	po_tmp=$(mktemp)
+	cat >"$po_tmp"
+	if file_matches "$1" <"$po_tmp"; then
+		rm -f "$po_tmp"
+		ok "$1 is current"
+		return 0
+	fi
+	changed=1
+	if [ "$dry_run" = 1 ]; then
+		rm -f "$po_tmp"
+		printf 'would write: %s\n' "$1"
+		return 0
+	fi
+	mkdir -p "$(dirname "$1")"
+	po_new=$(mktemp "$1.XXXXXX")
+	# Each step is checked here, because set -e is off when the caller tests put_own.
+	if ! { cp "$po_tmp" "$po_new" && chmod "$2" "$po_new" && mv "$po_new" "$1"; }; then
+		rm -f "$po_tmp" "$po_new"
+		die "cannot write $1"
+	fi
+	rm -f "$po_tmp"
+	printf 'changed: %s\n' "$1"
+}
+
+use_local_bin() {
+	case $PATH in
+	"$HOME/.local/bin" | "$HOME/.local/bin:"*) ;;
+	*) PATH=$HOME/.local/bin:$PATH ;;
+	esac
+	export PATH
+}
+
+user_bus() {
+	if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+		XDG_RUNTIME_DIR=/run/user/$(id -u)
+	fi
+	export XDG_RUNTIME_DIR
 }
 
 # require_os: fail unless the machine runs Ubuntu 24.04. OS_RELEASE overrides the file for tests.
