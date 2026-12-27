@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for lagom-trust in ~/.local/bin.
+printf 'lagom-trust %s\n' "$*" >>"$FAKE_LOG"

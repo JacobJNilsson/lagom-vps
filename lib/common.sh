@@ -18,6 +18,7 @@
 #   put_own PATH MODE          like put_file, for a file of the current user: no sudo, atomic rename
 #   use_local_bin              put $HOME/.local/bin first on PATH
 #   user_bus                   set XDG_RUNTIME_DIR when unset, for systemctl --user over SSH
+#   lead_ready DIR             succeed when the lead of the factory in DIR is ready
 #   file_matches PATH          succeed when stdin equals the content of PATH
 #   require_os                 fail unless /etc/os-release says Ubuntu 24.04
 #
@@ -219,6 +220,11 @@ user_bus() {
 		XDG_RUNTIME_DIR=/run/user/$(id -u)
 	fi
 	export XDG_RUNTIME_DIR
+}
+
+# lead_ready DIR: "lfy lead status --ready" also exits 0 for "not ready", so compare its text.
+lead_ready() {
+	lr_status=$(cd "$1" 2>/dev/null && lfy lead status --ready) && [ "$lr_status" = ready ]
 }
 
 # require_os: fail unless the machine runs Ubuntu 24.04. OS_RELEASE overrides the file for tests.
