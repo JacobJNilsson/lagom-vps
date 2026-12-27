@@ -1,10 +1,23 @@
 #!/bin/sh
-# Fake systemctl. A unit is enabled or active when $FAKE_STATE/svc-UNIT exists.
-printf 'systemctl %s\n' "$*" >>"$FAKE_LOG"
+# Fake systemctl. A unit is enabled or active when $FAKE_STATE/svc-UNIT exists. start and
+# restart mark it active and touch $FAKE_STATE/started-UNIT, whose time is its start time.
+# restart fails when $FAKE_STATE/restart-fails exists. A --user call also logs XDG_RUNTIME_DIR.
 mkdir -p "$FAKE_STATE"
+if [ "$1" = --user ]; then
+	printf 'systemctl %s (XDG_RUNTIME_DIR=%s)\n' "$*" "${XDG_RUNTIME_DIR:-}" >>"$FAKE_LOG"
+	shift
+else
+	printf 'systemctl %s\n' "$*" >>"$FAKE_LOG"
+fi
 verb=$1
 for unit in "$@"; do :; done
 case $verb in
 is-enabled | is-active) [ -e "$FAKE_STATE/svc-$unit" ] ;;
-enable | start) : >"$FAKE_STATE/svc-$unit" ;;
+enable) : >"$FAKE_STATE/svc-$unit" ;;
+start | restart)
+	[ "$verb" != restart ] || [ ! -e "$FAKE_STATE/restart-fails" ] || exit 1
+	: >"$FAKE_STATE/svc-$unit"
+	touch "$FAKE_STATE/started-$unit"
+	;;
+show) date -d "@$(stat -c %Y "$FAKE_STATE/started-$unit")" ;;
 esac

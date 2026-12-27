@@ -2,7 +2,14 @@
 # Fake curl. Writes canned content to the -o file, or to stdout without -o. The content is
 # the file $FAKE_STATE/curl-body-HOST for the host of the URL. When that is a folder, it is
 # the file in it that has the name of the URL's last segment. Without either, it is one line.
+# With --unix-socket it prints $FAKE_STATE/health, or "ok".
 printf 'curl %s\n' "$*" >>"$FAKE_LOG"
+case " $* " in
+*" --unix-socket "*)
+	cat "$FAKE_STATE/health" 2>/dev/null || echo ok
+	exit 0
+	;;
+esac
 out=
 prev=
 url=
