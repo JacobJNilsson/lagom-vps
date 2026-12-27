@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake bwrap. It only logs.
+printf 'bwrap %s\n' "$*" >>"$FAKE_LOG"

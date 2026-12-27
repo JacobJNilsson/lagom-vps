@@ -1,7 +1,8 @@
 #!/bin/sh
 # Fake git. "clone URL DIR" creates DIR/.git and copies the fake installers named by
 # FAKE_LAGOM_INSTALL to DIR/machine/install.sh and FAKE_LAGOM_ROOT_INSTALL to DIR/install.sh.
-# Neither copy has an execute bit. Other calls only log.
+# Neither copy has an execute bit. It copies the file named by FAKE_LAGOM_APPARMOR to
+# DIR/machine/apparmor/bwrap. Other calls only log.
 printf 'git %s\n' "$*" >>"$FAKE_LOG"
 if [ "$1" = clone ]; then
 	dir=$3
@@ -11,6 +12,10 @@ if [ "$1" = clone ]; then
 	fi
 	if [ -n "${FAKE_LAGOM_ROOT_INSTALL:-}" ]; then
 		cat "$FAKE_LAGOM_ROOT_INSTALL" >"$dir/install.sh"
+	fi
+	if [ -n "${FAKE_LAGOM_APPARMOR:-}" ]; then
+		mkdir -p "$dir/machine/apparmor"
+		cat "$FAKE_LAGOM_APPARMOR" >"$dir/machine/apparmor/bwrap"
 	fi
 fi
 exit 0
