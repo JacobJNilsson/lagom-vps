@@ -1,6 +1,12 @@
 #!/bin/sh
 # Fake ssh-keygen. "-f FILE" creates FILE and FILE.pub. "-y -f FILE" prints a public key.
+# "-lf FILE" prints a fingerprint that holds the key itself, so equal keys give equal ones.
+# FILE holds "ssh-ed25519 KEY" or "HOST ssh-ed25519 KEY", and "-" reads stdin.
 printf 'ssh-keygen %s\n' "$*" >>"$FAKE_LOG"
+if [ "$1" = -lf ]; then
+	awk '{ for (i = 1; i < NF; i++) if ($i == "ssh-ed25519") print "256 SHA256:" $(i + 1) " comment (ED25519)" }' "$2"
+	exit
+fi
 file=
 prev=
 gen=1
@@ -18,5 +24,5 @@ if [ "$gen" = 0 ]; then
 	exit 0
 fi
 echo "fake private key" >"$file"
-echo "ssh-ed25519 AAAAfake placeholder" >"$file.pub"
+echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTestsFakeKeyForTestsFakeKey0001 fake" >"$file.pub"
 exit 0

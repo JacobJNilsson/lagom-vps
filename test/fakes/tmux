@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fake tmux. "new-session -s NAME CMD" records NAME in $FAKE_STATE/tmux-NAME and runs CMD.
+# "has-session -t NAME" succeeds for a recorded name. "attach" only logs.
+printf 'tmux %s\n' "$*" >>"$FAKE_LOG"
+case $1 in
+new-session)
+	: >"$FAKE_STATE/tmux-$3"
+	exec sh -c "$4"
+	;;
+has-session) [ -e "$FAKE_STATE/tmux-$3" ] ;;
+esac

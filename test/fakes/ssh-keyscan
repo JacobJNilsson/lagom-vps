@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fake ssh-keyscan: print the key $FAKE_HOSTKEY for the last argument, or nothing when
+# $FAKE_STATE/keyscan-down exists.
+printf 'ssh-keyscan %s\n' "$*" >>"$FAKE_LOG"
+[ ! -e "$FAKE_STATE/keyscan-down" ] || exit 0
+for host in "$@"; do :; done
+printf '%s ssh-ed25519 %s\n' "$host" "$FAKE_HOSTKEY"
