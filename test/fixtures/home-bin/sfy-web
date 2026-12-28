@@ -1,0 +1,61 @@
+#!/bin/sh
+# Stand-in for sfy-web in ~/.local/bin, with the layer commands path, install, check and link.
+# Its layer holds a small fixed set of files. With $FAKE_STATE/sfy-web-old it knows no
+# layer command.
+printf 'sfy-web %s\n' "$*" >>"$FAKE_LOG"
+if [ -e "$FAKE_STATE/sfy-web-old" ] || [ "${1:-}" != layer ]; then
+	printf 'unknown command "%s"\n' "${1:-}" >&2
+	exit 2
+fi
+umask 022
+shared=$HOME/.local/share/sfy-web/layer
+files="canvas-example.html config.d/50-web.toml prompts/lead-memory.md prompts/worker.md"
+local=${3:-}/local
+
+# in_the_way: name each entry that stops a link, and succeed when there is one.
+in_the_way() {
+	found=1
+	if [ -L "$local" ] || { [ -d "$local" ] && [ -n "$(find "$local" -prune -perm /022)" ]; }; then
+		echo "in the way: $local"
+		return 0
+	fi
+	for f in $files; do
+		if { [ -e "$local/$f" ] || [ -L "$local/$f" ]; } && [ "$(readlink "$local/$f")" != "$shared/$f" ]; then
+			echo "in the way: $local/$f"
+			found=0
+		fi
+	done
+	return "$found"
+}
+
+case $2 in
+path) echo "$shared" ;;
+install)
+	for f in $files; do
+		[ ! -f "$shared/$f" ] || continue
+		mkdir -p "$(dirname "$shared/$f")"
+		echo "layer file $f" >"$shared/$f"
+		echo "wrote: $shared/$f"
+	done
+	;;
+check)
+	! in_the_way || exit 1
+	rc=0
+	for f in $files; do
+		[ -L "$local/$f" ] && [ -f "$shared/$f" ] && continue
+		echo "missing: $local/$f"
+		rc=1
+	done
+	exit "$rc"
+	;;
+link)
+	! in_the_way || exit 1
+	for f in $files; do
+		[ ! -L "$local/$f" ] || continue
+		mkdir -p "$(dirname "$local/$f")"
+		ln -s "$shared/$f" "$local/$f"
+		echo "linked: $local/$f"
+	done
+	;;
+*) exit 2 ;;
+esac

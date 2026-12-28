@@ -2,8 +2,26 @@
 # Stand-in for lfy in ~/.local/bin. "up" and plain "lfy" make the lead ready, which
 # $FAKE_STATE/lead-ready records. "up" fails when $FAKE_STATE/lead-fails or ./.lead-fails
 # exists. When $FAKE_STATE/lead-waits exists, "up" exits 0 and the lead stays not ready.
+# "factory-folder" knows the factory folder of the current folder, and --check exits 4 while
+# there is none. "lead status" says "running" when the lead is ready.
 printf 'lfy %s (in %s)\n' "${*:-in-place}" "$PWD" >>"$FAKE_LOG"
+factory=$HOME/.sfy/factories/lfy-${PWD##*/}
 case $* in
+"factory-folder --create")
+	mkdir -p "$factory"
+	echo "$factory"
+	;;
+"factory-folder --check")
+	[ -d "$factory" ] || exit 4
+	echo "$factory"
+	;;
+"lead status")
+	if [ -e "$FAKE_STATE/lead-ready" ]; then
+		echo running
+	else
+		echo stopped
+	fi
+	;;
 "lead status --ready")
 	if [ -e "$FAKE_STATE/lead-ready" ]; then
 		echo ready
