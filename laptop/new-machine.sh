@@ -1,7 +1,8 @@
 #!/bin/sh
 # Set up a new VPS from your own computer. It works over SSH: it checks both logins, copies
 # the lagom-vps scripts to the VPS, sets up the host, installs the tools, logs the VPS in,
-# links it to your sfy-web server and starts the first factory.
+# links it to your sfy-web server, gives the first factory the sfy-web layer and starts that
+# factory.
 #
 # Usage: laptop/new-machine.sh [--check] [--dry-run] --vps LOGIN --server LOGIN --name NAME
 #                              --factory DIR [--label TEXT] [--github] [--no-login]
@@ -125,7 +126,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 step() {
-	printf '== %s of 8: %s\n' "$1" "$2"
+	printf '== %s of 9: %s\n' "$1" "$2"
 }
 
 # remote_args ARG...: the arguments and the mode flag, quoted for a remote command line.
@@ -419,8 +420,14 @@ lead_terminal() {
 	fi
 }
 
+# Before the first factory starts, so its first lead starts with the layer.
+stage_web_layer() {
+	step 8 "Web layer: install and link the sfy-web layer"
+	run_vps sh web-layer.sh --factory "$factory"
+}
+
 stage_factory() {
-	step 8 "First factory"
+	step 9 "First factory"
 	rc=0
 	vps_script sh first-factory.sh --factory "$factory" || rc=$?
 	# Exit code 3 of first-factory.sh: the lead needs a person.
@@ -438,6 +445,7 @@ stage_tools
 stage_vps_logins
 stage_sfy_web
 stage_link
+stage_web_layer
 stage_factory
 if [ -n "$mode" ]; then
 	finish
