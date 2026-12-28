@@ -89,6 +89,22 @@ Run the command again. It adds what is missing, copies the server's sfy-web and 
 
 Last checked: 2026-12-27.
 
+## Something is in the way of the web layer
+
+[`laptop/new-machine.sh`](07-new-machine.md) stops at step 8 with one or more `in the way:` lines. Each line names a path in the factory on the VPS. The factory stays as it was. The line after them says what to do:
+
+- `Move these files out of local/`: you have your own files where the layer needs its links. Move them out of `local/`, or keep the factory without the web layer.
+- `because group or others can write it`: sfy skips such a `local/`. Run the `chmod go-w` command from the message.
+- `because it is a link` or `because another user owns it`: sfy skips this `local/`, and the setup leaves it as it is.
+
+Then run the command again. To go on without the layer, start the factory on the VPS yourself:
+
+```sh
+~/.local/share/lagom-vps/vps/first-factory.sh --factory work
+```
+
+Last checked: 2026-12-28.
+
 ## The server's host key does not match
 
 The command stops with `the host key that the VPS sees at HOST:PORT differs from the server's own`. It has changed nothing on the server. Compare the two fingerprints:

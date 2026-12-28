@@ -44,7 +44,7 @@ fresh_pair() {
 	: >"$FAKE_STATE/svc-netfilter-persistent"
 	fake_downloads
 	echo "ssh-ed25519 $FAKE_HOSTKEY root@server" >"$LAGOM_ROOT/etc/ssh/ssh_host_ed25519_key.pub"
-	echo "fake sfy-web" >"$srv_home/sfy-web"
+	cp "$repo/test/fixtures/home-bin/sfy-web" "$srv_home/sfy-web"
 	ln -s "$srv_home/sfy-web" "$srv_home/.local/bin/sfy-web"
 	: >"$FAKE_STATE/svc-sfy-web.service"
 	touch "$FAKE_STATE/started-sfy-web.service"
@@ -84,6 +84,7 @@ assert_has "$out" "^MISSING: Claude Code is not installed on the VPS"
 assert_has "$out" "^MISSING: no global git identity"
 assert_has "$out" "^MISSING: lagom-factory is not cloned"
 assert_has "$out" "^MISSING: the VPS has the server's sfy-web"
+assert_has "$out" "^MISSING: sfy-web on the VPS has the layer command"
 assert_has "$out" "^MISSING: .*agent.toml names the server"
 assert_has "$out" "^MISSING: the folder ~/work exists"
 assert_has "$out" "^MISSING: config.toml lists the machine second"
@@ -99,16 +100,24 @@ run_nm --dry-run
 [ "$rc" = 0 ] || fail "--dry-run exited $rc: $out"
 assert_has "$out" "would run: sudo apt-get update"
 untouched || fail "--dry-run wrote under the VPS home"
+# untouched sees files only, not a folder or a link.
+[ ! -e "$vps_home/work" ] || fail "--dry-run made ~/work"
+[ ! -e "$vps_home/.sfy" ] || fail "--dry-run made the factory"
 [ ! -e "$dropin" ] || fail "--dry-run wrote the drop-in"
 log_lacks "$changes|sfy-web\"\.new|^systemctl --user (start|restart) "
 assert_has "$out" "would run: systemctl --user start sfy-web-agent.service"
 [ ! -e "$srv_home/.ssh" ] || fail "--dry-run wrote under the server home"
 
-# A run walks the eight steps.
+# A run walks the nine steps.
 reset_log
 run_nm --label "Second user"
 [ "$rc" = 0 ] || fail "the run exited $rc: $out"
-[ "$(printf '%s\n' "$out" | sed -n 's/^== \([0-9]\) of 8.*/\1/p' | tr -d '\n')" = 12345678 ] || fail "wrong steps: $out"
+[ "$(printf '%s\n' "$out" | sed -n 's/^== \([0-9]\) of 9.*/\1/p' | tr -d '\n')" = 123456789 ] || fail "wrong steps: $out"
+# The factory holds a link for each file of the installed layer.
+layer_files=$(cd "$vps_home/.local/share/sfy-web/layer" && find . -type f | sort)
+links=$(cd "$vps_home/.sfy/factories/lfy-work/local" && find . -type l | sort)
+[ -n "$links" ] || fail "the factory has no layer link"
+[ "$links" = "$layer_files" ] || fail "wrong layer links: $links"
 assert_has "$out" "^DONE. Open sfy-web. The factory shows as second-lfy-work.$"
 cmp -s "$srv_home/sfy-web" "$vps_home/.local/bin/sfy-web" || fail "sfy-web was not copied"
 grep -q "sfy-web node second\" ssh-ed25519 AAAA.*0001 " "$srv_home/.ssh/authorized_keys" || fail "no key on the server"

@@ -39,7 +39,7 @@ laptop/new-machine.sh --vps my-vps --server my-server --name second --factory wo
 | `--check` | Report what is missing on the VPS and the server. |
 | `--dry-run` | Print what the remote scripts would change. |
 
-It runs eight steps:
+It runs nine steps:
 
 1. It checks both logins.
 2. It copies the scripts of this clone to `~/.local/share/lagom-vps` on the VPS.
@@ -48,7 +48,8 @@ It runs eight steps:
 5. It logs the VPS in and sets the global git identity. Without a GitHub login, the identity is the label and `NAME@localhost`.
 6. It copies sfy-web from the server to the VPS, through your computer.
 7. It links the VPS to sfy-web. This changes the server, and restarts sfy-web there when the machine is new. The links of your other machines drop for a moment.
-8. It starts the first factory and starts it again at each boot.
+8. It installs the web layer of sfy-web and links it into the factory of `--factory`. The layer is a set of prompt and config files. It tells the factory's lead how to answer the sfy-web page and write its canvas.
+9. It starts the first factory and starts it again at each boot.
 
 The run ends with `DONE`. Open sfy-web: the factory shows as `second-lfy-work`.
 
@@ -68,6 +69,20 @@ With `--no-login`, the command opens none of these. It prints the `ssh -t` line 
 | 1 | Stopped on an error, or `--check` found something missing |
 | 2 | Usage error |
 | 3 | Waiting for a login or for the first lead |
+
+## Give a running lead the web layer
+
+A lead that the command starts for the first time has the layer. A lead that already runs may lack the newest layer. Step 8 then prints a note, for example for `--factory work`:
+
+```
+note: the lead of lfy-work runs without the newest web layer. To give it the layer and keep its conversation, run on the VPS: cd ~/work && lfy restart
+```
+
+Run `cd ~/work && lfy restart` on the VPS. It restarts only the sfy process, and the lead keeps its conversation.
+
+When the factory folder holds a `notes.md`, the note has a second line. It says to ask the lead to copy what still matters in `notes.md` into its canvas. A lead that starts fresh does not read `notes.md`.
+
+The command never restarts a lead or its sfy process to apply the layer.
 
 ## Check a machine
 
@@ -95,5 +110,15 @@ The command adds one line to `~/.ssh/authorized_keys`, which lets the VPS run `s
 2. On the server, delete the line that ends with `sfy-web-agent@second` from `~/.ssh/authorized_keys`.
 
 The server's `config.toml` keeps the `[[machine]]` table. To remove the machine from sfy-web, delete that table and run `systemctl --user restart sfy-web.service` on the server. The factories on the VPS keep running.
+
+The web layer stays in the factory. To remove it, delete its links on the VPS and restart the sfy process. For the factory of `work`:
+
+```sh
+layer=$(sfy-web layer path) &&
+	find ~/.sfy/factories/lfy-work/local -type l -lname "$layer/*" -delete
+cd ~/work && lfy restart
+```
+
+A later run of the command with `--factory work` links the layer again.
 
 If something fails, see [Troubleshooting](troubleshooting.md).
