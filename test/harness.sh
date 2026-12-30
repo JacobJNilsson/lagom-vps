@@ -30,10 +30,10 @@ reset_state() {
 	reset_log
 }
 
-# fake_release: build the sfy release archive and its checksums in $tmp/release. It sets sfy
-# to the archive's name.
+# fake_release ARCH: build the sfy release archive for ARCH, arm64 or amd64, and its checksums
+# in $tmp/release. It sets sfy to the archive's name.
 fake_release() {
-	sfy=sfy_0.41.0_linux_arm64.tar.gz
+	sfy=sfy_0.41.0_linux_$1.tar.gz
 	mkdir -p "$tmp/release"
 	cp "$repo/test/fakes/sfy" "$tmp/release/sfy"
 	tar -czf "$tmp/release/$sfy" -C "$tmp/release" sfy

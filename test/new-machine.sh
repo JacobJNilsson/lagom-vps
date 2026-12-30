@@ -19,7 +19,7 @@ export FAKE_LAGOM_ROOT_INSTALL="$tmp/lagom-root-install.sh"
 } >"$FAKE_LAGOM_ROOT_INSTALL"
 export FAKE_LAGOM_APPARMOR="$tmp/bwrap-profile"
 echo "profile bwrap {}" >"$FAKE_LAGOM_APPARMOR"
-fake_release
+fake_release arm64
 # lagom-factory's check reports the gh row, with the text of its requirements function.
 export FAKE_CHECK_OUT="$tmp/check.out" FAKE_CHECK_RC=1
 printf '%s\n' "MISSING: the gh token lacks the workflow scope" \
