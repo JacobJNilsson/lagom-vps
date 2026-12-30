@@ -203,6 +203,36 @@ log_lacks "^ssh "
 update --now
 result updated
 
+# With a link in agent.toml, the version and the bytes come over HTTPS with the link secret.
+# A download with another SHA-256 leaves sfy-web as it was.
+secret=abcdefghijklmnopqrstuvwxyzABCDEFGHIJ012345_
+api=https://sfy.example.com/api/node
+for download in good damaged; do
+	machine
+	printf 'link = "https://sfy.example.com"\n' >"$HOME/.config/sfy-web/agent.toml"
+	echo "$secret" >"$HOME/.config/sfy-web/link_secret"
+	touch -d 2020-01-01 "$HOME/.config/sfy-web/agent.toml" "$HOME/.config/sfy-web/link_secret"
+	served=$FAKE_STATE/curl-body-sfy.example.com
+	mkdir "$served"
+	printf 'ONLINE=yes\nSINCE=%s\n' "$(($(date +%s) - 90))" >"$served/state"
+	offer "# new"
+	cp "$FAKE_STATE/version" "$served/version"
+	cp "$FAKE_STATE/offer" "$served/sfy-web"
+	[ "$download" = good ] || echo "# more" >>"$served/sfy-web"
+	update
+	if [ "$download" = good ]; then
+		result updated
+		cmp -s "$bin" "$FAKE_STATE/offer" || fail "sfy-web is not the new one"
+		log_has "^curl .* $api/sfy-web/version\?kind=linux/arm64$"
+		log_has "^curl .* $api/sfy-web\?kind=linux/arm64$"
+		log_has "^curl .* $api/link/state$"
+	else
+		result failed
+		kept
+	fi
+	log_lacks "^ssh |$secret"
+done
+
 # --check and --dry-run change nothing.
 machine
 offer "# new"
