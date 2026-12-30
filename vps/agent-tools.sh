@@ -1,11 +1,12 @@
 #!/bin/sh
-# Clone lagom-factory and run its installer, then run its check.
+# Clone lagom-factory, link lfy and run its installer, then run its check.
 #
 # Usage: vps/agent-tools.sh [--check] [--dry-run] [--no-check] [--gh-optional]
 #                           [--multiplexer tmux|rex] [--lagom-dir DIR]
 #   --multiplexer MUX  terminal tool that lagom-factory checks for (default: tmux)
 #   --lagom-dir DIR    where the clone lives (default: ~/src/lagom-factory)
-#   --check            run only lagom-factory's check and pass its exit code through
+#   --check            look for lfy and run lagom-factory's check. A failed check passes its
+#                      exit code through, and a missing lfy alone exits 1
 #   --dry-run          print each command that would change the system
 #   --no-check         install without running lagom-factory's check
 #   --gh-optional      without a gh login, a missing gh token scope is a note, not a failure
@@ -84,7 +85,26 @@ lagom_check() {
 	return "$lc_rc"
 }
 
+lfy=${HOME:-}/.local/bin/lfy
+lfy_label='~'"/.local/bin/lfy exists"
+lfy_fix="vps/agent-tools.sh --lagom-dir $lagom_dir"
+
+# A dangling link counts, so a link of one's own is never overwritten here.
+lfy_exists() {
+	[ -e "$lfy" ] || [ -L "$lfy" ]
+}
+
+# link_lfy: link lfy to the clone. lagom-factory's install.sh updates an lfy that exists, but
+# creates none. It names the clone by its "pwd" path and moves any other link to lfy.bak,
+# so this link uses the same path. A dry run may have no clone to resolve.
+link_lfy() {
+	ll_dir=$(cd "$lagom_dir" 2>/dev/null && pwd) || ll_dir=$lagom_dir
+	run mkdir -p "${lfy%/*}"
+	run ln -s "$ll_dir/bin/lfy" "$lfy"
+}
+
 if [ "$check" = 1 ]; then
+	ensure "$lfy_label" lfy_exists link_lfy "$lfy_fix"
 	if [ ! -f "$installer" ]; then
 		miss "lagom-factory is not cloned at $lagom_dir" "vps/agent-tools.sh --lagom-dir $lagom_dir"
 		finish_check
@@ -92,7 +112,7 @@ if [ "$check" = 1 ]; then
 	# The check changes nothing, so it also runs under --dry-run.
 	dry_run=0
 	lagom_check || exit $?
-	exit 0
+	exit "$missing"
 fi
 
 have git || die "git is not installed. Run: sudo apt install git"
@@ -120,5 +140,6 @@ run_lagom() {
 }
 
 clone_lagom
+ensure "$lfy_label" lfy_exists link_lfy "$lfy_fix"
 run_lagom
 finish

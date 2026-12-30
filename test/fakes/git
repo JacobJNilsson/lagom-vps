@@ -1,7 +1,8 @@
 #!/bin/sh
 # Fake git. "clone URL DIR" creates DIR/.git and copies the fake installers named by
 # FAKE_LAGOM_INSTALL to DIR/machine/install.sh and FAKE_LAGOM_ROOT_INSTALL to DIR/install.sh.
-# Neither copy has an execute bit. It copies the file named by FAKE_LAGOM_APPARMOR to
+# Neither copy has an execute bit. With FAKE_LAGOM_ROOT_INSTALL, DIR/bin holds the fake
+# lfy and lagom-trust. It copies the file named by FAKE_LAGOM_APPARMOR to
 # DIR/machine/apparmor/bwrap. "config --global KEY [VALUE]" reads or writes
 # $HOME/.fake-git-KEY, and a read of an unset key fails. Other calls only log.
 printf 'git %s\n' "$*" >>"$FAKE_LOG"
@@ -21,6 +22,8 @@ if [ "$1" = clone ]; then
 	fi
 	if [ -n "${FAKE_LAGOM_ROOT_INSTALL:-}" ]; then
 		cat "$FAKE_LAGOM_ROOT_INSTALL" >"$dir/install.sh"
+		mkdir -p "$dir/bin"
+		cp "${0%/*}/../fixtures/home-bin/lfy" "${0%/*}/../fixtures/home-bin/lagom-trust" "$dir/bin/"
 	fi
 	if [ -n "${FAKE_LAGOM_APPARMOR:-}" ]; then
 		mkdir -p "$dir/machine/apparmor"

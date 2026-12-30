@@ -9,14 +9,7 @@ export OS_RELEASE="$tmp/os-release"
 printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$OS_RELEASE"
 export FAKE_IPTABLES_FILE="$repo/test/fixtures/iptables-stock.txt"
 export FAKE_LAGOM_INSTALL="$repo/test/fixtures/fake-lagom-install.sh"
-# As lagom-factory's install.sh does, this one puts lfy and lagom-trust in ~/.local/bin.
-export FAKE_LAGOM_ROOT_INSTALL="$tmp/lagom-root-install.sh"
-{
-	cat "$repo/test/fixtures/fake-lagom-root-install.sh"
-	# shellcheck disable=SC2016
-	printf 'mkdir -p "$HOME/.local/bin" && cp "%s/lfy" "%s/lagom-trust" "$HOME/.local/bin/"\n' \
-		"$repo/test/fixtures/home-bin" "$repo/test/fixtures/home-bin"
-} >"$FAKE_LAGOM_ROOT_INSTALL"
+export FAKE_LAGOM_ROOT_INSTALL="$repo/test/fixtures/fake-lagom-root-install.sh"
 export FAKE_LAGOM_APPARMOR="$tmp/bwrap-profile"
 echo "profile bwrap {}" >"$FAKE_LAGOM_APPARMOR"
 fake_release arm64
