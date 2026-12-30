@@ -1,8 +1,8 @@
 #!/bin/sh
 # Set up a new VPS from your own computer. It works over SSH: it checks both logins, copies
 # the lagom-vps scripts to the VPS, sets up the host, installs the tools, logs the VPS in,
-# links it to your sfy-web server, gives the first factory the sfy-web layer and starts that
-# factory.
+# links it to your sfy-web server, turns automatic updates on, gives the first factory the
+# sfy-web layer and starts that factory.
 #
 # Usage: laptop/new-machine.sh [--check] [--dry-run] --vps LOGIN --server LOGIN --name NAME
 #                              --factory DIR [--label TEXT] [--github] [--no-login]
@@ -391,6 +391,8 @@ stage_link() {
 	read_agent_key
 	run_server add-machine.sh --name "$name" --label "${label:-$name}" --key "$agent_key"
 	[ "$check" = 1 ] || run_vps sh node-link.sh --start --server-host "$host" --server-port "$port"
+	# From here on the VPS keeps itself current.
+	run_vps sh self-update.sh --install
 }
 
 lead_person() {

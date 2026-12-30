@@ -4,7 +4,9 @@
 # a call with a terminal, and refuses a call without BatchMode=yes. It fails when $FAKE_STATE/ssh-down-DEST exists. A call with ControlPath=none,
 # which is a new login, also fails when $FAKE_STATE/login-fails-DEST exists. With -E FILE it
 # writes the debug line of the host key to FILE. A call with -E is not a new-login test.
+# $FAKE_STATE/ssh-argv holds the arguments of the last call.
 # "-G DEST" prints $FAKE_STATE/ssh-G-DEST, or a default address, user and port.
+printf '%s\n' "$*" >"$FAKE_STATE/ssh-argv"
 if [ "$1" = -G ]; then
 	cat "$FAKE_STATE/ssh-G-$2" 2>/dev/null || printf 'user ubuntu\nhostname 203.0.113.10\nport 22\n'
 	exit 0
