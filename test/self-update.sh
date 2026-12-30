@@ -328,6 +328,8 @@ machine
 update --install
 [ "$rc" = 0 ] || fail "--install exited $rc: $out"
 log_has "^systemctl --user enable --now lagom-update.timer "
+# A factory that a run restarts keeps the priority of the run.
+! grep -q '^Nice=' "$HOME/.config/systemd/user/"lagom-update*.service || fail "a unit lowers the priority"
 grep -q 'lagom-vps-start.sh --now' "$HOME/.config/systemd/user/lagom-update-now.service" || fail "no unit for --now"
 reset_log
 update --install

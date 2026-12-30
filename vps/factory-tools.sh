@@ -3,8 +3,11 @@
 # lagom-factory, the AppArmor profile for bwrap and the sfy hooks.
 #
 # Usage: vps/factory-tools.sh [--check] [--dry-run] [--sfy-version X.Y.Z] [--lagom-dir DIR]
+#                            [--only sfy]
 #   --sfy-version X.Y.Z  sfy release to install (default: 0.41.0). A newer installed sfy passes.
 #   --lagom-dir DIR      where the lagom-factory clone lives (default: ~/src/lagom-factory)
+#   --only sfy           install sfy alone, without sudo. It exits 3 when the link in
+#                        /usr/local/bin needs sudo, and 4 when Claude Code is too old for sfy.
 #   --check              change nothing, print MISSING with a fix, exit 1 when anything is missing
 #   --dry-run            print each command that would change the system
 #
@@ -18,6 +21,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 use_local_bin
 
 sfy_version=0.41.0
+# The oldest Claude Code that works with this sfy.
+sfy_claude=2.1.257
+only=
 lagom_dir=${HOME:-}/src/lagom-factory
 
 while [ "$#" -gt 0 ]; do
@@ -30,6 +36,11 @@ while [ "$#" -gt 0 ]; do
 		[ "$#" -ge 2 ] || usage_error "--sfy-version needs a value"
 		printf '%s\n' "$2" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || usage_error "--sfy-version must be X.Y.Z"
 		sfy_version=$2
+		shift 2
+		;;
+	--only)
+		[ "${2:-}" = sfy ] || usage_error "--only takes sfy"
+		only=sfy
 		shift 2
 		;;
 	--lagom-dir)
@@ -123,15 +134,28 @@ claude_apply() {
 
 # --- sfy -----------------------------------------------------------------
 
+# at_least VERSION LEAST: VERSION is LEAST or newer.
+at_least() {
+	[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]
+}
+
 # sfy_current: the installed sfy has the pinned version or a newer one.
 sfy_current() {
 	[ -x "$local_bin/sfy" ] || return 1
 	installed=$("$local_bin/sfy" --version 2>/dev/null) || return 1
-	[ "$(printf '%s\n%s\n' "$sfy_version" "$installed" | sort -V | head -n 1)" = "$sfy_version" ]
+	at_least "$installed" "$sfy_version"
 }
 
 sfy_ok() {
 	sfy_current && linked sfy
+}
+
+# sfy_unproven: vps/self-update.sh changed sfy, and no factory has restarted with it yet. Then
+# sfy.prev holds the last sfy that a factory ran, which a new install must not replace.
+sfy_unproven() {
+	state=$HOME/.local/state/lagom-vps
+	read -r due_sfy _ 2>/dev/null <"$state/restart-due" && [ "$due_sfy" != - ] &&
+		[ ! -s "$state/restart-done" ]
 }
 
 sfy_download() {
@@ -141,6 +165,7 @@ sfy_download() {
 		(cd "$work" && sha256sum --check --ignore-missing checksums.txt) ||
 			die "the checksum of $sfy_archive does not match. sfy was not installed."
 	fi
+	[ ! -x "$local_bin/sfy" ] || sfy_unproven || run cp -p "$local_bin/sfy" "$local_bin/sfy.prev"
 	run tar -xzf "$work/$sfy_archive" -C "$work" sfy
 	run mkdir -p "$local_bin"
 	run install -m 0755 "$work/sfy" "$local_bin/sfy"
@@ -188,6 +213,23 @@ hooks_apply() {
 }
 
 fix=vps/factory-tools.sh
+if [ "$only" = sfy ]; then
+	if [ "$check" = 0 ] && ! sfy_ok; then
+		if ! linked sfy; then
+			printf 'the link %s/sfy needs sudo, so run vps/factory-tools.sh\n' "$system_bin"
+			exit 3
+		fi
+		claude=$("$local_bin/claude" --version 2>/dev/null | cut -d' ' -f1) || claude=
+		if ! at_least "$claude" "$sfy_claude"; then
+			printf 'Claude Code %s is older than %s, which sfy %s needs\n' \
+				"${claude:-none}" "$sfy_claude" "$sfy_version"
+			exit 4
+		fi
+	fi
+	ensure "sfy $sfy_version or newer is installed" sfy_ok sfy_apply "$fix"
+	finish
+	exit 0
+fi
 ensure "the packages $packages are installed" packages_ok packages_apply "$fix"
 ensure "the GitHub CLI is installed" gh_ok gh_apply "$fix"
 ensure "Claude Code is installed" claude_ok claude_apply "$fix"
