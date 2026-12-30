@@ -100,9 +100,14 @@ The command never restarts a lead or its sfy process to apply the layer.
 
 ## Automatic updates
 
-A machine updates itself. A timer runs `vps/self-update.sh` every 15 to 20 minutes. A run first takes the newest scripts of the public lagom-vps repo from GitHub. It then takes the sfy-web that your server has, also when that version is older. A version waits until it is 15 minutes old on the server. When a new sfy-web gets no link, the old one comes back. After 3 such failures, the machine never takes that file again. A restart of sfy-web stops no factory. A run does not update sfy, lagom-factory or the web layer. A run installs no script with a syntax error. When new scripts reach no result in 3 starts, the machine runs the ones before them until the repo has a newer commit.
+A machine updates itself. A timer runs `vps/self-update.sh` every 15 to 20 minutes. A run first takes the newest scripts of the public lagom-vps repo from GitHub. It then takes the sfy-web that your server has, also when that version is older. A version waits until it is 15 minutes old on the server. When a new sfy-web gets no link, the old one comes back. After 3 such failures, the machine never takes that file again. A restart of sfy-web stops no factory. A run installs no script with a syntax error. When new scripts reach no result in 3 starts, the machine runs the ones before them until the repo has a newer commit.
 
-- Update now, on the VPS: `systemctl --user start lagom-update-now.service`
+A restart of a factory writes a note into the chat of its lead. For that reason, the web layer changes once a day at most. The web layer and the restart of the factories are the daily parts. A run takes them when it is the first one between 03:00 and 05:00 in the machine's time zone. A run also takes them when the last try is more than 26 hours ago, for a machine that is off at night. The first run of a machine only records its time as the last try. The parts run in this order, and a failed part does not stop the next one:
+
+1. **The web layer**, with `sfy-web layer install`.
+2. **Restart.** After a change, a run restarts each factory on `~/.config/lagom-vps/autostart` whose sfy process runs. It uses `lfy restart`, which keeps the lead and the workers. A factory whose lead is not ready does not restart, and its restart waits for a later night. A restart succeeds when `lfy restart` passes, and then the sfy process runs and the lead is ready within 5 minutes. When the first restart after a change does not succeed, no other factory restarts for that change, also not in a later run.
+
+- Update every part now, at any hour, on the VPS: `systemctl --user start lagom-update-now.service`
 - Turn automatic updates off: `touch ~/.config/lagom-vps/no-update`. You can still update now. To turn them on, remove the file.
 - Read the last result: `cat ~/.local/state/lagom-vps/update.json`. The journal has the whole run: `journalctl --user -u lagom-update -u lagom-update-now`
 
