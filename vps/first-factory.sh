@@ -118,7 +118,7 @@ if [ "$check" = 1 ]; then
 	fi
 elif ! run sh "$here/start-factories.sh" --only "$folder"; then
 	printf 'PERSON: The lead of lfy-%s needs an answer in its terminal.\n' "$dir"
-	printf '        The command opens it now. Answer the dialog, then press Ctrl-b d to leave the lead running.\n'
+	printf '        Answer the dialog there. To leave a tmux session and keep the lead running, press Ctrl-b d.\n'
 	exit 3
 fi
 finish

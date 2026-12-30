@@ -29,11 +29,6 @@ home_dir=${LAGOM_HOME:-$(getent passwd "$target_user" | cut -d: -f6)}
 keys=$home_dir/.ssh/authorized_keys
 dropin=$root_prefix/etc/ssh/sshd_config.d/10-keys-only.conf
 
-# has_keys: succeed when authorized_keys holds at least one public key.
-has_keys() {
-	grep -Eq '^(ssh-|ecdsa-|sk-)' "$keys" 2>/dev/null
-}
-
 if [ "$check" = 1 ]; then
 	effective=$(priv sshd -T 2>/dev/null || true)
 	for want in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no" "pubkeyauthentication yes"; do
@@ -46,7 +41,7 @@ if [ "$check" = 1 ]; then
 	finish_check
 fi
 
-has_keys || die "no public key found in $keys. Add your key first, or this script would lock you out."
+has_ssh_key "$keys" || die "no public key found in $keys. Add your key first, or this script would lock you out."
 
 backup=$(mktemp)
 trap 'rm -f "$backup"' EXIT
