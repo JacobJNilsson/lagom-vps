@@ -4,7 +4,7 @@
 
 ## What it needs first
 
-- A running VPS with Ubuntu 24.04 on arm64, as [Stage 2](02-create-instance.md) creates it. Its login user runs `sudo` without a password.
+- A running VPS with Ubuntu 24.04 on arm64 or amd64. [Stage 2](02-create-instance.md) creates an arm64 one. Its login user runs `sudo` without a password.
 - A login to that VPS with an SSH key.
 - A login to your sfy-web server, as the user that runs sfy-web. sfy-web is installed there at `~/.local/bin/sfy-web` and runs as the user service `sfy-web.service`. The server has the same CPU architecture as the VPS, because the VPS runs a copy of the server's binary.
 - The server's SSH port open to the VPS.

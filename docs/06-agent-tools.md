@@ -37,12 +37,13 @@ vps/agent-tools.sh --check
 vps/agent-tools.sh
 ```
 
-The script needs no sudo. It does two things:
+The script needs no sudo. It does three things:
 
 1. It clones lagom-factory into `~/src/lagom-factory`, or runs `git pull --ff-only` when the clone exists. It tracks the default branch. Use `--lagom-dir DIR` to pick another folder.
-2. It runs `machine/install.sh --clone-skills`, then lagom-factory's `install.sh`, then `machine/install.sh --check --multiplexer tmux`. It runs each with `sh`.
+2. When nothing is at `~/.local/bin/lfy`, it links that path to `bin/lfy` of the clone. The scripts of this repo start each factory with `lfy`. lagom-factory's `install.sh` links `lfy` only where the path exists. It moves a file or link of your own there to `lfy.bak`.
+3. It runs `machine/install.sh --clone-skills`, then lagom-factory's `install.sh`, then `machine/install.sh --check --multiplexer tmux`. It runs each with `sh`.
 
-`--check` on this script runs only lagom-factory's check and passes its exit code through. It lists each missing item with its fix. `--multiplexer rex` swaps tmux for Rex.
+`--check` on this script looks for `lfy` and runs lagom-factory's check. It lists each missing item with its fix. A failed check passes its exit code through, and a missing `lfy` alone exits 1. `--multiplexer rex` swaps tmux for Rex.
 
 `--no-check` installs without the check. `--gh-optional` is for a machine without a GitHub login: the missing `workflow` scope of the gh token shows as a note and does not fail the check. With a gh login, the missing scope still fails it.
 

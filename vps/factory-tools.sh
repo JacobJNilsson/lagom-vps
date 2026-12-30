@@ -4,7 +4,7 @@
 #
 # Usage: vps/factory-tools.sh [--check] [--dry-run] [--sfy-version X.Y.Z] [--lagom-dir DIR]
 #                            [--only sfy]
-#   --sfy-version X.Y.Z  sfy release to install (default: 0.41.0). A newer installed sfy passes.
+#   --sfy-version X.Y.Z  sfy release to install (default: 0.42.0). A newer installed sfy passes.
 #   --lagom-dir DIR      where the lagom-factory clone lives (default: ~/src/lagom-factory)
 #   --only sfy           install sfy alone, without sudo. It exits 3 when the link in
 #                        /usr/local/bin needs sudo, and 4 when Claude Code is too old for sfy.
@@ -20,7 +20,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../lib/common.sh"
 use_local_bin
 
-sfy_version=0.41.0
+sfy_version=0.42.0
 # The oldest Claude Code that works with this sfy.
 sfy_claude=2.1.257
 only=
@@ -53,7 +53,11 @@ while [ "$#" -gt 0 ]; do
 done
 
 require_os
-[ "$(uname -m)" = aarch64 ] || die "this script installs arm64 builds. This machine is $(uname -m)."
+case $(uname -m) in
+aarch64) arch=arm64 ;;
+x86_64) arch=amd64 ;;
+*) die "this script installs arm64 and amd64 builds. This machine is $(uname -m)." ;;
+esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -63,8 +67,8 @@ system_bin=$root_prefix/usr/local/bin
 packages="bubblewrap socat git jq tmux make curl"
 gh_keyring=$root_prefix/etc/apt/keyrings/githubcli-archive-keyring.gpg
 gh_list=$root_prefix/etc/apt/sources.list.d/github-cli.list
-gh_line="deb [arch=arm64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"
-sfy_archive=sfy_${sfy_version}_linux_arm64.tar.gz
+gh_line="deb [arch=$arch signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"
+sfy_archive=sfy_${sfy_version}_linux_$arch.tar.gz
 sfy_release=https://github.com/JacobJNilsson/simple-factory/releases/download/v$sfy_version
 apparmor_source=$lagom_dir/machine/apparmor/bwrap
 apparmor_profile=$root_prefix/etc/apparmor.d/bwrap

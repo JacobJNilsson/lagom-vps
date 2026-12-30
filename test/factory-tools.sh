@@ -12,7 +12,7 @@ echo "profile bwrap {}" >"$FAKE_LAGOM_APPARMOR"
 HOME=$tmp/home
 export HOME
 
-fake_release
+fake_release arm64
 
 # fresh_machine: a machine with no tools, whose downloads come from this test.
 fresh_machine() {
@@ -33,7 +33,7 @@ changes='^(apt-get|curl|git|apparmor_parser) |hooks install|sudo ln '
 fresh_machine
 run_ft --check
 [ "$rc" = 1 ] || fail "fresh --check exited $rc, want 1: $out"
-for part in "the packages" "the GitHub CLI" "Claude Code" "sfy 0.41.0" "lagom-factory" "the AppArmor" "the sfy hooks"; do
+for part in "the packages" "the GitHub CLI" "Claude Code" "sfy 0.42.0" "lagom-factory" "the AppArmor" "the sfy hooks"; do
 	assert_has "$out" "^MISSING: $part"
 done
 assert_has "$out" "fix: sfy hooks install"
@@ -53,9 +53,9 @@ run_ft
 [ "$rc" = 0 ] || fail "fresh run exited $rc: $out"
 log_has "apt-get install -y bubblewrap socat git jq tmux make curl"
 log_has "apt-get install -y gh"
-grep -q 'signed-by=.*https://cli.github.com/packages stable main' "$LAGOM_ROOT/etc/apt/sources.list.d/github-cli.list" || fail "wrong apt list"
+grep -q 'arch=arm64 signed-by=.*https://cli.github.com/packages stable main' "$LAGOM_ROOT/etc/apt/sources.list.d/github-cli.list" || fail "wrong apt list"
 log_has "curl -fsSL https://claude.ai/install.sh"
-log_has "releases/download/v0.41.0/$sfy"
+log_has "releases/download/v0.42.0/$sfy"
 [ -x "$HOME/.local/bin/sfy" ] || fail "sfy is not installed"
 [ "$(readlink "$LAGOM_ROOT/usr/local/bin/sfy")" = "$HOME/.local/bin/sfy" ] || fail "sfy is not linked"
 [ "$(readlink "$LAGOM_ROOT/usr/local/bin/claude")" = "$HOME/.local/bin/claude" ] || fail "claude is not linked"
@@ -82,7 +82,7 @@ echo 0.9.0 >"$FAKE_STATE/sfy-version"
 reset_log
 run_ft
 [ "$rc" = 0 ] || fail "upgrade run exited $rc: $out"
-log_has "releases/download/v0.41.0/$sfy"
+log_has "releases/download/v0.42.0/$sfy"
 
 # A bad checksum stops before sfy lands in ~/.local/bin.
 fresh_machine
@@ -93,13 +93,24 @@ assert_has "$out" "checksum of $sfy does not match"
 [ ! -e "$HOME/.local/bin/sfy" ] || fail "sfy landed despite a bad checksum"
 [ ! -L "$LAGOM_ROOT/usr/local/bin/sfy" ] || fail "sfy was linked despite a bad checksum"
 
-# An x86 machine is refused before any change.
+# A machine of another kind is refused before any change.
+fresh_machine
+echo riscv64 >"$HOME/.fake-arch"
+run_ft
+[ "$rc" = 1 ] || fail "riscv64 exited $rc, want 1: $out"
+assert_has "$out" "riscv64"
+log_lacks "$changes"
+
+# An x86_64 machine gets the amd64 builds. sha256sum prints OK for an archive it checked.
+fake_release amd64
 fresh_machine
 echo x86_64 >"$HOME/.fake-arch"
 run_ft
-[ "$rc" = 1 ] || fail "x86 exited $rc, want 1"
-assert_has "$out" "x86_64"
-log_lacks "$changes"
+[ "$rc" = 0 ] || fail "x86_64 run exited $rc: $out"
+grep -q 'arch=amd64 signed-by=' "$LAGOM_ROOT/etc/apt/sources.list.d/github-cli.list" || fail "wrong apt list on x86_64"
+log_has "releases/download/v0.42.0/$sfy"
+assert_has "$out" "$sfy: OK"
+[ -x "$HOME/.local/bin/sfy" ] || fail "sfy is not installed on x86_64"
 
 run_ft --sfy-version latest
 [ "$rc" = 2 ] || fail "a bad version exited $rc, want 2"

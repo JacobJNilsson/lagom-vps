@@ -50,9 +50,9 @@ sfy_file() {
 
 # release BODY: the pinned release holds a sfy that runs BODY.
 release() {
-	fake_release
+	fake_release arm64
 	sfy_file "$tmp/release/sfy" "$1"
-	tar -czf "$tmp/release/sfy_0.41.0_linux_arm64.tar.gz" -C "$tmp/release" sfy
+	tar -czf "$tmp/release/sfy_0.42.0_linux_arm64.tar.gz" -C "$tmp/release" sfy
 	(cd "$tmp/release" && sha256sum ./*.tar.gz | sed 's| \./| |' >checksums.txt)
 	rm -rf "$FAKE_STATE/curl-body-github.com"
 	fake_downloads
@@ -66,7 +66,7 @@ machine() {
 	mkdir -p "$HOME/.local/bin" "$HOME/.config/lagom-vps" "$state" "$LAGOM_ROOT/usr/local/bin"
 	cp "$repo/test/fixtures/home-bin/sfy-web" "$HOME/.local/bin/"
 	sh "$HOME/.local/bin/sfy-web" layer install >/dev/null
-	sfy_file "$sfy_bin" "echo 0.41.0"
+	sfy_file "$sfy_bin" "echo 0.42.0"
 	ln -s "$sfy_bin" "$LAGOM_ROOT/usr/local/bin/sfy"
 	claude 2.1.257
 	# The sfy process that a restart starts has the installed version. A file not-ready,
@@ -111,7 +111,7 @@ EOF
 	done
 	git -C "$tmp/origin" reset -q --hard "$first"
 	git clone -q "$tmp/origin" "$lagom"
-	release "echo 0.41.0"
+	release "echo 0.42.0"
 	at 3
 	echo $((day + 3 * 3600 - 86400)) >"$state/daily"
 }
@@ -171,7 +171,7 @@ idle
 update --now
 [ "$rc" = 0 ] || fail "--now exited $rc: $out"
 entry sfy updated
-[ "$("$sfy_bin" --version)" = 0.41.0 ] || fail "sfy is old"
+[ "$("$sfy_bin" --version)" = 0.42.0 ] || fail "sfy is old"
 [ "$("$sfy_bin.prev" --version)" = 0.40.0 ] || fail "sfy.prev is not the old sfy"
 
 # A night has one try. A last try of more than 26 hours ago allows one at any hour.
@@ -210,7 +210,7 @@ update
 assert_has "$out" "the restart waits for: one"
 rm "$HOME/one/.lead-down"
 # Another factory runs the new versions, so a failure now puts nothing back.
-echo 0.41.0 >"$FAKE_STATE/not-ready"
+echo 0.42.0 >"$FAKE_STATE/not-ready"
 at 27
 update
 [ "$(restarts one) $(restarts two)" = "1 0" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
@@ -306,7 +306,7 @@ for failure in not-ready no-process restart-fails; do
 	machine
 	old_sfy
 	new_commit
-	echo 0.41.0 >"$FAKE_STATE/$failure"
+	echo 0.42.0 >"$FAKE_STATE/$failure"
 	update
 	[ "$rc" = 1 ] || fail "$failure: a bad pair exited $rc, want 1: $out"
 	[ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "$failure: the old sfy is not back"
@@ -340,7 +340,7 @@ for branch in main mine; do
 	git -C "$lagom" commit -qm mine --allow-empty
 	mine=$(commit)
 	rm "$HOME/one/.lead-down" "$HOME/two/.lead-down"
-	echo 0.41.0 >"$FAKE_STATE/not-ready"
+	echo 0.42.0 >"$FAKE_STATE/not-ready"
 	at 27
 	update
 	entry restart failed
@@ -357,7 +357,7 @@ sfy_file "$sfy_bin" "echo 0.40.5"
 at 27
 update
 rm "$HOME/one/.lead-down" "$HOME/two/.lead-down"
-echo 0.41.0 >"$FAKE_STATE/not-ready"
+echo 0.42.0 >"$FAKE_STATE/not-ready"
 at 51
 update
 [ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "a sfy that no factory ran is back: $("$sfy_bin" --version)"

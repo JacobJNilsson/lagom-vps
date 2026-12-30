@@ -27,6 +27,9 @@ log_has "git clone https://github.com/JacobJNilsson/lagom-factory.git $dir"
 log_has "lagom-install --clone-skills"
 log_has "lagom-install --check --multiplexer tmux"
 log_lacks "sudo"
+lfy=$HOME/.local/bin/lfy
+[ "$(readlink "$lfy")" = "$dir/bin/lfy" ] || fail "a fresh run made no lfy link to the clone"
+[ -x "$lfy" ] || fail "the lfy link of a fresh run does not work"
 [ ! -x "$dir/machine/install.sh" ] || fail "the fake installer has an execute bit"
 steps=$(grep '^lagom' "$FAKE_LOG")
 [ "$steps" = "lagom-install --clone-skills
@@ -47,6 +50,32 @@ run_at --multiplexer rex
 log_has "git -C $dir pull --ff-only"
 log_lacks "git clone"
 log_has "lagom-install --check --multiplexer rex"
+assert_has "$out" "^ok: ~/.local/bin/lfy exists$"
+[ "$(readlink "$lfy")" = "$dir/bin/lfy" ] || fail "a second run changed lfy"
+[ ! -e "$lfy.bak" ] || fail "a second run moved lfy"
+
+# A link of one's own is left to lagom-factory's installer, which moves it to lfy.bak.
+ln -sfn "$tmp/own-lfy" "$lfy"
+run_at
+[ "$rc" = 0 ] || fail "a run with an own lfy exited $rc: $out"
+[ "$(readlink "$lfy.bak")" = "$tmp/own-lfy" ] || fail "lfy.bak is not the own link"
+[ "$(readlink "$lfy")" = "$dir/bin/lfy" ] || fail "lfy does not link to the clone"
+rm "$lfy.bak"
+
+# --check names a missing lfy, also when lagom-factory's check passes.
+rm "$lfy"
+run_at --check
+[ "$rc" = 1 ] || fail "--check without lfy exited $rc, want 1: $out"
+assert_has "$out" "^MISSING: ~/.local/bin/lfy exists$"
+assert_has "$out" "^  fix: vps/agent-tools.sh --lagom-dir $dir$"
+[ ! -L "$lfy" ] || fail "--check linked lfy"
+
+# A relative --lagom-dir still gives a link that works.
+cd "$tmp"
+run_at --lagom-dir relative
+[ "$rc" = 0 ] || fail "a relative --lagom-dir exited $rc: $out"
+[ -x "$lfy" ] || fail "a relative --lagom-dir gave a link that does not work"
+[ ! -e "$lfy.bak" ] || fail "lagom-factory's installer moved the link of a relative --lagom-dir"
 
 # --check passes the installer's exit code through and installs nothing.
 reset_log
@@ -129,11 +158,13 @@ run_at --multiplexer screen
 [ "$rc" = 2 ] || fail "bad multiplexer exited $rc, want 2"
 
 # --dry-run clones nothing.
-rm -rf "$dir"
+rm -rf "$dir" "$lfy"
 reset_log
 run_at --dry-run
 [ "$rc" = 0 ] || fail "--dry-run exited $rc: $out"
 assert_has "$out" "would run: git clone"
+assert_has "$out" "^would run: ln -s $dir/bin/lfy $lfy$"
+[ ! -L "$lfy" ] || fail "--dry-run linked lfy"
 [ ! -e "$dir" ] || fail "--dry-run created the clone"
 
 printf 'agent-tools: ok\n'
