@@ -229,4 +229,82 @@ start_agent --dry-run
 assert_has "$out" "would run: systemctl --user start sfy-web-agent.service"
 log_lacks "^(ps|ss) |^systemctl --user (daemon-reload|enable|start) "
 
+# --- the link over HTTPS -------------------------------------------------
+
+url=https://sfy.example.com
+secret=abcdefghijklmnopqrstuvwxyzABCDEFGHIJ012345_
+served=$FAKE_STATE/curl-body-sfy.example.com
+
+# apply_link SECRET ARG...: run the script with the HTTPS link and SECRET on stdin.
+apply_link() {
+	given=$1
+	shift
+	rc=0
+	out=$(printf '%s\n' "$given" | sh "$script" --link "$url" "$@" 2>&1) || rc=$?
+}
+
+# session ONLINE AGE: what the server answers about the link of this machine.
+session() {
+	mkdir -p "$served"
+	printf 'NAME=second\nONLINE=%s\nSINCE=%s\n' "$1" "$(($(date +%s) - $2))" >"$served/state"
+}
+
+start_link() {
+	rc=0
+	out=$(sh "$script" --start --link "$url" 2>&1) || rc=$?
+}
+
+fresh_vps
+apply_link "$secret"
+[ "$rc" = 0 ] || fail "--link exited $rc: $out"
+[ "$(cat "$dir/link_secret")" = "$secret" ] || fail "wrong link_secret"
+[ "$(stat -c %a "$dir" "$dir/link_secret" | tr '\n' ' ')" = "700 600 " ] || fail "the secret is not private"
+[ "$(cat "$dir/agent.toml")" = "link = \"$url\"
+sfy = \"$HOME/.local/bin/sfy\"" ] || fail "wrong agent.toml: $(cat "$dir/agent.toml")"
+[ "$(cd "$dir" && echo ./*)" = "./agent.toml ./link_secret" ] || fail "--link wrote other files"
+[ "$(cat "$sfy_config")" = "deny_read = [$list, \"~/.config/sfy-web\"]" ] || fail "wrong sfy config"
+[ -e "$unit_file" ] || fail "no unit"
+assert_lacks "$out" "$secret"
+log_lacks "$secret"
+
+for bad in "--link http://sfy.example.com" "--link $url/path" "--server-host $host"; do
+	# shellcheck disable=SC2086
+	apply_link "$secret" $bad
+	[ "$rc" = 2 ] || fail "$bad exited $rc, want 2: $out"
+done
+apply_link "not a secret"
+[ "$rc" = 2 ] || fail "a bad secret exited $rc, want 2: $out"
+
+# --start waits for a session that is 90 s old, of an agent that is that old too.
+for case in "no 500 1000" "yes 40 1000" "yes 500 40"; do
+	read -r online session_age agent_age <<EOF
+$case
+EOF
+	session "$online" "$session_age"
+	echo "$agent_age" >"$FAKE_STATE/agent-age"
+	start_link
+	[ "$rc" = 1 ] || fail "--start with '$case' exited $rc, want 1: $out"
+done
+rm "$FAKE_STATE/agent-age"
+session yes 90
+reset_log
+start_link
+[ "$rc" = 0 ] || fail "--start --link exited $rc: $out"
+log_has "^curl .* $url/api/node/link/state$"
+log_lacks "$secret|^ss "
+[ "$(cat "$FAKE_STATE/curl-header")" = "Authorization: Link $secret" ] || fail "wrong header file"
+[ "$(stat -c %a "$FAKE_STATE/curl-header")" = 600 ] || fail "the header file is not private"
+[ ! -e "$(dirname "$(cat "$FAKE_STATE/curl-header-file")")" ] || fail "the header folder stayed"
+
+# A new secret restarts the agent that runs.
+mkdir -p "$HOME/.local/bin"
+touch -d 2020-01-01 "$dir/agent.toml" "$unit_file"
+apply_link "new-$(printf '%s' "$secret" | cut -c5-)"
+touch -d 2021-01-01 "$started"
+touch "$dir/link_secret"
+reset_log
+start_link
+[ "$rc" = 0 ] || fail "--start after a new secret exited $rc: $out"
+log_has "^systemctl --user restart sfy-web-agent.service "
+
 printf 'node-link: ok\n'
