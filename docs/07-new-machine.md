@@ -47,7 +47,7 @@ It runs nine steps:
 4. It installs the tools of [Stage 6](06-agent-tools.md).
 5. It logs the VPS in and sets the global git identity. Without a GitHub login, the identity is the label and `NAME@localhost`.
 6. It copies sfy-web from the server to the VPS, through your computer.
-7. It links the VPS to sfy-web. This changes the server, and restarts sfy-web there when the machine is new. The links of your other machines drop for a moment.
+7. It links the VPS to sfy-web. This changes the server, and restarts sfy-web there when the machine is new. The links of your other machines drop for a moment. It then turns on [automatic updates](#automatic-updates).
 8. It installs the web layer of sfy-web and links it into the factory of `--factory`. The layer is a set of prompt and config files. It tells the factory's lead how to answer the sfy-web page and write its canvas.
 9. It starts the first factory and starts it again at each boot.
 
@@ -84,6 +84,14 @@ When the factory folder holds a `notes.md`, the note has a second line. It says 
 
 The command never restarts a lead or its sfy process to apply the layer.
 
+## Automatic updates
+
+A machine updates itself. A timer runs `vps/self-update.sh` every 15 to 20 minutes. A run first takes the newest scripts of the public lagom-vps repo from GitHub. It then takes the sfy-web that your server has, also when that version is older. A version waits until it is 15 minutes old on the server. When a new sfy-web gets no link, the old one comes back. After 3 such failures, the machine never takes that file again. A restart of sfy-web stops no factory. A run does not update sfy, lagom-factory or the web layer.
+
+- Update now, on the VPS: `systemctl --user start lagom-update-now.service`
+- Turn automatic updates off: `touch ~/.config/lagom-vps/no-update`. You can still update now. To turn them on, remove the file.
+- Read the last result: `cat ~/.local/state/lagom-vps/update.json`. The journal has the whole run: `journalctl --user -u lagom-update -u lagom-update-now`
+
 ## Check a machine
 
 ```sh
@@ -94,7 +102,7 @@ laptop/new-machine.sh --check --vps my-vps --server my-server --name second --fa
 
 ## Run it again
 
-A second run is safe. It does what is missing, applies pending apt upgrades and updates lagom-factory. When the server has a newer sfy-web, a run copies it to the VPS and restarts the agent.
+A second run is safe. It does what is missing, applies pending apt upgrades and updates lagom-factory. When the server has another sfy-web, a run copies it to the VPS and restarts the agent.
 
 - Another `--factory` adds that factory to the ones that start at boot.
 - The server keeps the label of a machine that it lists.
