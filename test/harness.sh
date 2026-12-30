@@ -33,7 +33,7 @@ reset_state() {
 # fake_release ARCH: build the sfy release archive for ARCH, arm64 or amd64, and its checksums
 # in $tmp/release. It sets sfy to the archive's name.
 fake_release() {
-	sfy=sfy_0.41.0_linux_$1.tar.gz
+	sfy=sfy_0.42.0_linux_$1.tar.gz
 	mkdir -p "$tmp/release"
 	cp "$repo/test/fakes/sfy" "$tmp/release/sfy"
 	tar -czf "$tmp/release/$sfy" -C "$tmp/release" sfy
@@ -43,7 +43,7 @@ fake_release() {
 # fake_downloads: the downloads of vps/factory-tools.sh come from the test. Run fake_release
 # first. The Claude Code installer copies the fake claude into ~/.local/bin.
 fake_downloads() {
-	echo 0.41.0 >"$FAKE_STATE/sfy-version"
+	echo 0.42.0 >"$FAKE_STATE/sfy-version"
 	# shellcheck disable=SC2016
 	printf 'mkdir -p "$HOME/.local/bin"\ninstall -m 0755 "%s" "$HOME/.local/bin/claude"\n' \
 		"$repo/test/fixtures/home-bin/claude" >"$FAKE_STATE/curl-body-claude.ai"
