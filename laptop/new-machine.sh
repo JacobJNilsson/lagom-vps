@@ -201,7 +201,9 @@ stage_copy() {
 		# shellcheck disable=SC2016
 		vps_dir='$HOME/.local/share/lagom-vps'
 		into="d=\"$vps_dir\" && rm -rf \"\$d.new\" && mkdir -p \"\$d.new\" &&
-			tar --warning=no-unknown-keyword -xf - -C \"\$d.new\" && rm -rf \"\$d\" && mv \"\$d.new\" \"\$d\""
+			tar --warning=no-unknown-keyword -xf - -C \"\$d.new\" &&
+			{ [ ! -e \"\$d/ok\" ] || { rm -rf \"\$d.old\" && mv \"\$d\" \"\$d.old\"; }; } &&
+			rm -rf \"\$d\" && mv \"\$d.new\" \"\$d\""
 	fi
 	COPYFILE_DISABLE=1 tar -C "$here/.." -cf - lib vps | vps_ssh "$into"
 }

@@ -9,12 +9,17 @@
 #   --check    change nothing, print MISSING with a fix, exit 1 when anything is missing
 #   --dry-run  print each change instead of making it
 #
+# The units run ~/.local/state/lagom-vps-start.sh, which chooses the scripts. It starts the
+# installed ones. After 3 starts without a result, it starts the ones in lagom-vps.old.
+#
 # ~/.local/state/lagom-vps/update.json holds the result of the last run: running, current,
 # updated, failed or skipped. A new sfy-web that does not link gives way to the old one. After
 # 3 such failures of one file, no run takes that file again.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
+# The folder of the running scripts.
+dir=${here%/vps}
 # shellcheck source=../lib/common.sh
 . "$here/../lib/common.sh"
 use_local_bin
@@ -37,6 +42,7 @@ url=https://github.com/JacobJNilsson/lagom-vps
 src=$HOME/src/lagom-vps
 share=$HOME/.local/share/lagom-vps
 state=$HOME/.local/state/lagom-vps
+starter=$state-start.sh
 agent=$HOME/.config/sfy-web
 bin=$HOME/.local/bin/sfy-web
 units=$HOME/.config/systemd/user
@@ -45,8 +51,27 @@ unit_names="lagom-update.service lagom-update-now.service $timer"
 
 # --- units ---------------------------------------------------------------
 
-# service_content FLAG: the unit of a run. A power cut between the two renames of
-# update_scripts leaves only the .new folder, so the unit renames it first.
+# starter_content: the script that the units run. It lies outside the script folders, because
+# it must work also when the installed scripts do not.
+starter_content() {
+	cat <<'EOF'
+# Written by vps/self-update.sh. The units of the updates run this file.
+share=$HOME/.local/share/lagom-vps
+# A power cut between the two renames of an install leaves only the .new folder.
+[ -d "$share" ] || mv "$share.new" "$share"
+dir=$share
+# A run of self-update.sh that reaches a result writes the file ok. Without it, each start
+# adds a line to the file tried.
+if [ ! -e "$share/ok" ]; then
+	tries=$(wc -l 2>/dev/null <"$share/tried" || echo 0)
+	[ "$tries" -lt 3 ] || [ ! -d "$share.old" ] || dir=$share.old
+	echo >>"$share/tried"
+fi
+exec sh "$dir/vps/self-update.sh" "$@"
+EOF
+}
+
+# service_content FLAG: the unit of a run.
 service_content() {
 	cat <<EOF
 [Unit]
@@ -56,7 +81,7 @@ Description=Update lagom-vps and sfy-web
 Type=oneshot
 Nice=10
 TimeoutStartSec=30min
-ExecStart=/bin/sh -c '[ -d %h/.local/share/lagom-vps ] || mv %h/.local/share/lagom-vps.new %h/.local/share/lagom-vps; exec sh %h/.local/share/lagom-vps/vps/self-update.sh $1'
+ExecStart=/bin/sh %h/.local/state/lagom-vps-start.sh $1
 EOF
 }
 
@@ -83,12 +108,16 @@ EOF
 }
 
 units_current() {
+	starter_content | file_matches "$starter" || return 1
 	for unit in $unit_names; do
 		unit_content "$unit" | file_matches "$units/$unit" || return 1
 	done
 }
 
 write_units() {
+	starter_content | put_own "$starter" 644
+	# The starter reaches the disk before a unit names it.
+	run sync
 	for unit in $unit_names; do
 		unit_content "$unit" | put_own "$units/$unit" 644
 	done
@@ -132,9 +161,20 @@ record() {
 	mv "$state/update.json.new" "$state/update.json"
 }
 
+# 1 after the fetch step of the scripts.
+fetched=0
+
 # conclude RESULT TEXT: record the last result of the run and exit.
 conclude() {
-	record "$1" "$2"
+	text=$2
+	if [ "$fetched" = 1 ] && [ "$dir" = "$share.old" ]; then
+		text="the newest scripts do not run, so the ones before them run. $text"
+	fi
+	record "$1" "$text"
+	# The file ok says that these scripts work, also when the result is failed.
+	if [ "$fetched$check$dry_run" = 100 ] && [ "$dir" = "$share" ]; then
+		: >"$share/ok"
+	fi
 	trap - EXIT
 	[ "$check" = 0 ] || finish_check
 	[ "$1" != failed ] || exit 1
@@ -152,6 +192,13 @@ fetch_scripts() {
 		rm -rf "$src.new" && mkdir -p "$(dirname "$src")" &&
 			timeout 600 git clone --quiet "$url" "$src.new" && mv "$src.new" "$src"
 	fi
+}
+
+# scripts_parse: every script in the fetched lib and vps folders is valid shell.
+scripts_parse() {
+	for script in "$src"/lib/*.sh "$src"/vps/*.sh; do
+		sh -n "$script" || return 1
+	done
 }
 
 # update_scripts: install the lib and vps folders of the newest commit, and run the new
@@ -176,14 +223,26 @@ update_scripts() {
 	fi
 	commit=$(git -C "$src" rev-parse HEAD)
 	[ "$commit" != "$installed" ] || return 0
-	rm -rf "$share.new" "$share.old"
+	if ! scripts_parse; then
+		printf 'note: commit %s has a script with a syntax error. The run goes on with the installed scripts.\n' "$commit"
+		return 0
+	fi
+	rm -rf "$share.new" "$share.broken"
 	mkdir -p "$share.new"
 	cp -R "$src/lib" "$src/vps" "$share.new/"
 	printf '%s\n' "$commit" >"$share.new/commit"
 	# The files reach the disk before the renames, so a power cut leaves no empty script.
 	sync
-	[ ! -d "$share" ] || mv "$share" "$share.old"
+	# lagom-vps.old is always the last folder with ok. A folder without it is renamed before
+	# it is removed, so a power cut leaves no half of it in place.
+	if [ -e "$share/ok" ]; then
+		rm -rf "$share.old"
+		mv "$share" "$share.old"
+	elif [ -d "$share" ]; then
+		mv "$share" "$share.broken"
+	fi
 	mv "$share.new" "$share"
+	rm -rf "$share.broken"
 	printf 'changed: %s holds commit %s\n' "$share" "$commit"
 	# The new script inherits the lock of this run.
 	LAGOM_UPDATE_RESTARTED=1 exec sh "$share/vps/self-update.sh" $now
@@ -307,6 +366,7 @@ fi
 trap 'record failed "the run stopped early, see the journal"' EXIT
 trap 'exit 1' HUP INT TERM
 update_scripts
+fetched=1
 # --check reports the units above.
 [ "$check" = 1 ] || units_current || write_units
 update_sfy_web
