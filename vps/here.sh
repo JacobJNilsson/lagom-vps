@@ -94,23 +94,25 @@ sh "$vps/self-update.sh" --install
 sh "$vps/web-layer.sh" --factory "$factory"
 
 folder=$HOME/$factory
-full_name=$name-lfy-$factory
+command=$(factory_command)
+first_factory=$(factory_name "$factory")
+full_name=$name-$first_factory
 
 # page_reaches_lead: lagom-lead finds the pane of the lead, which the page's Terminal tab shows.
 page_reaches_lead() {
-	sfy_home=$(cd "$folder" && lfy factory-folder --check) &&
+	sfy_home=$(cd "$folder" && "$command" factory-folder --check) &&
 		(cd "$folder" && SFY_HOME=$sfy_home lagom-lead capture --lines 1) >/dev/null 2>&1
 }
 
 # lead_terminal: run the lead in a tmux session, where a person can answer it. A session that
 # is there is opened again.
 lead_terminal() {
-	session=lfy-$factory-first
+	session=$first_factory-first
 	if tmux has-session -t "$session" 2>/dev/null; then
 		set -- attach -t "$session"
 		open_command="tmux attach -t $session"
 	else
-		start="cd \"\$HOME/$factory\" && PATH=\"\$HOME/.local/bin:\$PATH\" exec lfy"
+		start="cd \"\$HOME/$factory\" && PATH=\"\$HOME/.local/bin:\$PATH\" exec $command"
 		set -- new-session -s "$session" "$start"
 		open_command="tmux new-session -s $session '$start'"
 	fi
@@ -122,15 +124,15 @@ lead_terminal() {
 	esac
 	# /dev/tty opens only in a process that has a terminal.
 	if [ -z "$tty" ] || ! (: <>"$root_prefix/dev/tty" && : <>"$tty") 2>/dev/null; then
-		printf 'PERSON: The lead of lfy-%s needs an answer, and there is no terminal here.\n' "$factory"
+		printf 'PERSON: The lead of %s needs an answer, and there is no terminal here.\n' "$first_factory"
 		printf '        Run this, log in to Claude, then press Ctrl-b, then d:\n        %s\n' "$open_command"
 		exit 3
 	fi
-	printf 'The lead of lfy-%s needs an answer. Log in to Claude here.\n' "$factory"
+	printf 'The lead of %s needs an answer. Log in to Claude here.\n' "$first_factory"
 	printf 'To leave the lead, press Ctrl-b, then d.\n'
 	tmux "$@" <"$tty" || true
 	if ! sh "$vps/first-factory.sh" --check --factory "$factory"; then
-		printf 'PERSON: The lead of lfy-%s still needs an answer.\n' "$factory"
+		printf 'PERSON: The lead of %s still needs an answer.\n' "$first_factory"
 		exit 1
 	fi
 }

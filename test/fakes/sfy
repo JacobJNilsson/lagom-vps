@@ -1,10 +1,56 @@
 #!/bin/sh
 # Fake sfy. "--version" prints $FAKE_STATE/sfy-version. "hooks install" writes the hook command.
-printf 'sfy %s\n' "$*" >>"$FAKE_LOG"
+#
+# "up" and plain "sfy" make the lead ready, which $FAKE_STATE/lead-ready records. "up" fails
+# when $FAKE_STATE/lead-fails or ./.lead-fails exists. When $FAKE_STATE/lead-waits exists, "up"
+# exits 0 and the lead stays not ready. "factory-folder" knows the factory folder of the current
+# folder, and --check exits 4 while there is none. "lead status" says "running" when the lead is
+# ready. These calls also log the current folder. SFY_NAME_PREFIX starts the factory's name, and
+# the fake lfy sets it and logs the call under its own name.
+case $* in
+factory-folder* | "lead status"* | up | "") folder=" (in $PWD)" ;;
+*) folder= ;;
+esac
+[ -n "${SFY_NAME_PREFIX:-}" ] || printf 'sfy %s%s\n' "${*:-in-place}" "$folder" >>"$FAKE_LOG"
+factory=$HOME/.sfy/factories/${SFY_NAME_PREFIX:-}${PWD##*/}
 case $* in
 --version) cat "$FAKE_STATE/sfy-version" ;;
 "hooks install")
 	mkdir -p "$HOME/.claude"
 	echo '{"command": "sfy hook --user"}' >"$HOME/.claude/settings.json"
 	;;
+"factory-folder --create")
+	mkdir -p "$factory"
+	echo "$factory"
+	;;
+"factory-folder --check")
+	[ -d "$factory" ] || exit 4
+	echo "$factory"
+	;;
+"lead status")
+	if [ -e "$FAKE_STATE/lead-ready" ]; then
+		echo running
+	else
+		echo stopped
+	fi
+	;;
+"lead status --ready")
+	if [ -e "$FAKE_STATE/lead-ready" ]; then
+		echo ready
+	else
+		echo "not ready"
+	fi
+	;;
+up)
+	if [ -e "$FAKE_STATE/lead-fails" ] || [ -e .lead-fails ]; then
+		echo "the lead did not start: its SessionStart hook did not run within 1m30s"
+		exit 1
+	fi
+	if [ -e "$FAKE_STATE/lead-waits" ]; then
+		echo "The lead already runs and was shown."
+	else
+		: >"$FAKE_STATE/lead-ready"
+	fi
+	;;
+"") : >"$FAKE_STATE/lead-ready" ;;
 esac

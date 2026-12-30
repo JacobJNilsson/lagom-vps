@@ -18,6 +18,8 @@
 #   put_own PATH MODE          like put_file, for a file of the current user: no sudo, atomic rename
 #   use_local_bin              put $HOME/.local/bin first on PATH
 #   user_bus                   set XDG_RUNTIME_DIR when unset, for systemctl --user over SSH
+#   factory_command            print the command that runs the factories: lfy or sfy
+#   factory_name DIR           print the name of the factory of the folder ~/DIR
 #   lead_ready DIR             succeed when the lead of the factory in DIR is ready
 #   file_matches PATH          succeed when stdin equals the content of PATH
 #   require_os                 fail unless /etc/os-release says Ubuntu 24.04
@@ -226,9 +228,28 @@ user_bus() {
 	export XDG_RUNTIME_DIR
 }
 
-# lead_ready DIR: "lfy lead status --ready" also exits 0 for "not ready", so compare its text.
+# factory_command: a machine with ~/.local/bin/lfy runs its factories with lfy, and any other
+# machine with sfy.
+factory_command() {
+	# A link without a target counts too, because lagom-factory's install.sh repairs it.
+	if [ -e "$HOME/.local/bin/lfy" ] || [ -L "$HOME/.local/bin/lfy" ]; then
+		echo lfy
+	else
+		echo sfy
+	fi
+}
+
+# factory_name DIR: lfy starts the name of its factories with lfy-.
+factory_name() {
+	case $(factory_command) in
+	lfy) printf 'lfy-%s\n' "$1" ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
+# lead_ready DIR: "lead status --ready" also exits 0 for "not ready", so compare its text.
 lead_ready() {
-	lr_status=$(cd "$1" 2>/dev/null && lfy lead status --ready) && [ "$lr_status" = ready ]
+	lr_status=$(cd "$1" 2>/dev/null && "$(factory_command)" lead status --ready) && [ "$lr_status" = ready ]
 }
 
 https_origin() {

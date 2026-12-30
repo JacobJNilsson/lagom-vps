@@ -397,18 +397,25 @@ stage_link() {
 	run_vps sh self-update.sh --install
 }
 
+# vps_common FUNCTION [ARG]: print what a function of lib/common.sh prints on the VPS.
+vps_common() {
+	vps_ssh ". \"$vps_dir/lib/common.sh\" && $*"
+}
+
 lead_person() {
-	printf 'PERSON: The lead of lfy-%s needs an answer in its terminal.\n' "$factory"
+	printf 'PERSON: The lead of %s needs an answer in its terminal.\n' "$first_factory"
 }
 
 # lead_terminal: run the lead in a tmux session on the VPS, where sfy sets no time limit, so a
 # person can answer it. A session that is there is opened again.
 lead_terminal() {
-	session=lfy-$factory-first
+	command=$(vps_common factory_command)
+	first_factory=$(vps_common factory_name "$factory")
+	session=$first_factory-first
 	if vps_ssh "tmux has-session -t $session" 2>/dev/null; then
 		open="tmux attach -t $session"
 	else
-		open="tmux new-session -s $session 'cd \"\$HOME/$factory\" && PATH=\"\$HOME/.local/bin:\$PATH\" exec lfy'"
+		open="tmux new-session -s $session 'cd \"\$HOME/$factory\" && PATH=\"\$HOME/.local/bin:\$PATH\" exec $command'"
 	fi
 	if [ "$no_login" = 1 ]; then
 		lead_person
@@ -454,5 +461,6 @@ stage_factory
 if [ -n "$mode" ]; then
 	finish
 else
-	printf 'DONE. Open sfy-web. The factory shows as %s-lfy-%s.\n' "$name" "$factory"
+	first_factory=$(vps_common factory_name "$factory")
+	printf 'DONE. Open sfy-web. The factory shows as %s-%s.\n' "$name" "$first_factory"
 fi

@@ -80,14 +80,28 @@ for state in lead-fails lead-waits; do
 	esac
 done
 
-# --check without lfy reports it once and runs no lead check.
-rm "$HOME/.local/bin/lfy"
+# A missing lagom-trust is reported once, and --check then runs no lead check.
+rm "$HOME/.local/bin/lagom-trust"
 reset_log
 apply --check
-[ "$rc" = 1 ] || fail "--check without lfy exited $rc, want 1: $out"
+[ "$rc" = 1 ] || fail "--check without lagom-trust exited $rc, want 1: $out"
 [ "$(printf '%s\n' "$out" | grep -c '^MISSING: ')" = 1 ] || fail "want one MISSING line: $out"
+assert_has "$out" "^MISSING: lfy and lagom-trust are on the PATH$"
 assert_has "$out" "fix: run laptop/new-machine.sh"
 log_lacks "^lfy "
+
+# A home without lfy starts its factory with sfy, under the folder's name.
+fresh_vps
+rm "$HOME/.local/bin/lfy"
+apply
+[ "$rc" = 0 ] || fail "a run without lfy exited $rc: $out"
+log_has "^systemd-run --user --scope --collect --quiet --unit=lagom-up-work-[0-9]+ sfy up \($bus\)$"
+log_has "^sfy up \(in $HOME/work\)$"
+log_lacks "^lfy "
+assert_has "$out" "^ok: the lead of work started$"
+apply --check
+[ "$rc" = 0 ] || fail "--check without lfy exited $rc: $out"
+assert_has "$out" "^ok: the lead of work is ready$"
 
 # The list keeps a line without a newline at its end.
 fresh_vps

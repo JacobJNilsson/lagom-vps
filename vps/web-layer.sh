@@ -99,15 +99,17 @@ if ! shared=$(sfy-web layer path 2>/dev/null); then
 		die "sfy-web on the VPS has no layer command. Update sfy-web on the server and run laptop/new-machine.sh again."
 	fi
 fi
-has_lfy=1
-if ! have lfy; then
-	has_lfy=0
+command=$(factory_command)
+name=$(factory_name "$dir")
+has_command=1
+if ! have "$command"; then
+	has_command=0
 	if [ "$check" = 1 ]; then
-		miss "lfy is on the PATH" "$setup"
+		miss "$command is on the PATH" "$setup"
 	elif [ "$dry_run" = 1 ]; then
-		printf 'note: lfy is not installed yet.\n'
+		printf 'note: %s is not installed yet.\n' "$command"
 	else
-		die "lfy is not on the PATH. Run laptop/new-machine.sh."
+		die "$command is not on the PATH. Run laptop/new-machine.sh."
 	fi
 fi
 
@@ -115,16 +117,16 @@ ensure "the folder $shown exists" folder_ok folder_apply "$fix"
 
 factory=
 if [ "$check" = 1 ]; then
-	if [ "$has_lfy" = 1 ] && folder_ok; then
+	if [ "$has_command" = 1 ] && folder_ok; then
 		rc=0
-		factory=$(cd "$folder" && lfy factory-folder --check) || rc=$?
+		factory=$(cd "$folder" && "$command" factory-folder --check) || rc=$?
 		if [ "$rc" = 4 ]; then
 			factory=
 			miss "the factory of $shown exists" "$fix"
 		elif [ "$rc" != 0 ]; then
-			die "lfy factory-folder --check failed in $shown"
+			die "$command factory-folder --check failed in $shown"
 		elif [ "$has_layer" = 1 ]; then
-			label="the web layer is installed and linked to lfy-$dir"
+			label="the web layer is installed and linked to $name"
 			if sfy-web layer check "$factory"; then
 				ok "$label"
 			else
@@ -134,11 +136,11 @@ if [ "$check" = 1 ]; then
 	fi
 elif [ "$dry_run" = 1 ]; then
 	run "$sfy_web" layer install
-	printf 'would run: lfy factory-folder --create (in %s)\n' "$shown"
-	run "$sfy_web" layer link '~'/.sfy/factories/lfy-"$dir"
+	printf 'would run: %s factory-folder --create (in %s)\n' "$command" "$shown"
+	run "$sfy_web" layer link '~'/.sfy/factories/"$name"
 else
 	run sfy-web layer install
-	factory=$(cd "$folder" && run lfy factory-folder --create)
+	factory=$(cd "$folder" && run "$command" factory-folder --create)
 	rc=0
 	out=$(run sfy-web layer link "$factory" 2>&1) || rc=$?
 	[ -z "$out" ] || printf '%s\n' "$out"
@@ -148,14 +150,14 @@ else
 		esac
 		exit 1
 	fi
-	ok "the web layer is installed and linked to lfy-$dir"
+	ok "the web layer is installed and linked to $name"
 fi
 
 # A dry run knows no factory folder.
 if [ -n "$factory" ] && [ "$has_layer" = 1 ] && layer_is_newer &&
-	[ "$(cd "$folder" && lfy lead status)" = running ]; then
-	printf 'note: the lead of lfy-%s runs without the newest web layer. ' "$dir"
-	printf 'To give it the layer and keep its conversation, run on the VPS: cd %s && lfy restart\n' "$shown"
+	[ "$(cd "$folder" && "$command" lead status)" = running ]; then
+	printf 'note: the lead of %s runs without the newest web layer. ' "$name"
+	printf 'To give it the layer and keep its conversation, run on the VPS: cd %s && %s restart\n' "$shown" "$command"
 	if [ -f "$factory/notes.md" ]; then
 		printf 'Then ask the lead to copy what still matters in notes.md into its canvas, '
 		printf 'because a lead that starts fresh does not read notes.md.\n'
