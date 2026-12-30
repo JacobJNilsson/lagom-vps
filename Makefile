@@ -3,9 +3,13 @@ SHELL := /bin/sh
 # Every shell file: scripts, helpers, tests and the fake commands used by tests.
 SH_FILES = $$(find lib laptop vps server test -type f \( -name '*.sh' -o -path 'test/fakes/*' \) 2>/dev/null | sort)
 
-.PHONY: check lint test
+.PHONY: check lint test verify-units
 
 check: lint test
+
+# It needs systemd-analyze, so only CI runs it.
+verify-units:
+	@sh test/units/verify.sh
 
 # Lint fails when shellcheck or shfmt is missing. It never skips a tool.
 # -P SCRIPTDIR resolves each "source=" directive against the script's own folder.

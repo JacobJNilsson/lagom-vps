@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test
         run: make test
+      - name: Verify the systemd units
+        run: make verify-units
 
   # Runs host-setup.sh on a real Arm machine. It never runs ssh-harden.sh.
   idempotency:
