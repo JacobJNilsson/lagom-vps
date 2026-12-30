@@ -4,6 +4,10 @@
 # The line stays in $FAKE_STATE/link-now for the fake ss.
 printf 'ps %s\n' "$*" >>"$FAKE_LOG"
 case " $* " in
+*" tty= "*)
+	cat "$FAKE_STATE/tty" 2>/dev/null || echo pts/3
+	exit 0
+	;;
 # The age of the agent itself.
 *" etimes= -p 4242 "*)
 	cat "$FAKE_STATE/agent-age" 2>/dev/null || echo 1000

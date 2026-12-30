@@ -21,6 +21,7 @@
 #   lead_ready DIR             succeed when the lead of the factory in DIR is ready
 #   file_matches PATH          succeed when stdin equals the content of PATH
 #   require_os                 fail unless /etc/os-release says Ubuntu 24.04
+#   has_ssh_key FILE           succeed when FILE holds at least one SSH public key
 #   https_origin URL           succeed when URL is https://HOST or https://HOST:PORT
 #   link_secret_valid SECRET   succeed when SECRET has the form of a machine's link secret
 #   link_get URL SECONDS       print what sfy-web answers to a GET with the machine's link secret
@@ -247,14 +248,18 @@ link_secret_valid() {
 # link_get URL SECONDS: the secret reaches curl in a private file, so no process list shows it.
 link_get() (
 	umask 077
-	secret=
-	read -r secret <"$HOME/.config/sfy-web/link_secret" || [ -n "$secret" ] || exit 1
+	stored=
+	read -r stored <"$HOME/.config/sfy-web/link_secret" || [ -n "$stored" ] || exit 1
 	header_dir=$(mktemp -d) || exit 1
 	trap 'rm -rf "$header_dir"' EXIT
 	trap 'exit 1' HUP INT TERM
-	printf 'Authorization: Link %s\n' "$secret" >"$header_dir/header"
+	printf 'Authorization: Link %s\n' "$stored" >"$header_dir/header"
 	curl -fsS --connect-timeout 15 --max-time "$2" -H "@$header_dir/header" "$1"
 )
+
+has_ssh_key() {
+	grep -Eq '^(ssh-|ecdsa-|sk-)' "$1" 2>/dev/null
+}
 
 # require_os: fail unless the machine runs Ubuntu 24.04. OS_RELEASE overrides the file for tests.
 require_os() {
