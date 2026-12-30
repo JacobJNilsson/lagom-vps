@@ -7,7 +7,7 @@ set -eu
 script=$repo/vps/web-layer.sh
 HOME=$tmp/home
 export HOME
-# Only the fake home holds lfy and sfy-web, whatever the PATH of this machine holds.
+# Only the fakes hold lfy, sfy and sfy-web, whatever the PATH of this machine holds.
 PATH=$repo/test/fakes:/usr/bin:/bin
 
 factory=$HOME/.sfy/factories/lfy-work
@@ -48,7 +48,6 @@ fresh_home
 apply --check
 [ "$rc" = 1 ] || fail "fresh --check exited $rc, want 1: $out"
 assert_has "$out" "^MISSING: sfy-web on the VPS has the layer command$"
-assert_has "$out" "^MISSING: lfy is on the PATH$"
 assert_has "$out" "^MISSING: the folder ~/work exists$"
 assert_has "$out" "fix: run laptop/new-machine.sh"
 [ -z "$(ls -A "$HOME")" ] || fail "--check wrote a file"
@@ -57,25 +56,32 @@ assert_has "$out" "fix: run laptop/new-machine.sh"
 apply --dry-run
 [ "$rc" = 0 ] || fail "fresh --dry-run exited $rc: $out"
 assert_has "$out" "^note: sfy-web on the VPS has no layer command yet"
-assert_has "$out" "^note: lfy is not installed yet"
 assert_has "$out" "^would run: mkdir -p ~/work$"
 assert_has "$out" "^plan: the folder ~/work exists$"
 assert_has "$out" "^would run: ~/.local/bin/sfy-web layer install$"
-assert_has "$out" "^would run: lfy factory-folder --create \(in ~/work\)$"
-assert_has "$out" "^would run: ~/.local/bin/sfy-web layer link ~/.sfy/factories/lfy-work$"
+assert_has "$out" "^would run: sfy factory-folder --create \(in ~/work\)$"
+assert_has "$out" "^would run: ~/.local/bin/sfy-web layer link ~/.sfy/factories/work$"
 [ -z "$(ls -A "$HOME")" ] || fail "--dry-run wrote a file"
 
-# A normal run needs both tools and writes nothing without them.
+# A normal run needs sfy-web and sfy, and writes nothing without them.
 apply
 [ "$rc" = 1 ] || fail "a run without sfy-web exited $rc, want 1: $out"
 assert_has "$out" "^error: sfy-web on the VPS has no layer command. Update sfy-web"
 [ -z "$(ls -A "$HOME")" ] || fail "a run without sfy-web wrote a file"
 add_tools
 rm "$HOME/.local/bin/lfy"
+rc=0
+out=$(PATH=/usr/bin:/bin sh "$script" --factory work 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "a run without sfy exited $rc, want 1: $out"
+assert_has "$out" "^error: sfy is not on the PATH. Run laptop/new-machine.sh.$"
+[ ! -e "$HOME/work" ] || fail "a run without sfy made ~/work"
+
+# Without lfy, sfy makes the factory, under the folder's name.
 apply
-[ "$rc" = 1 ] || fail "a run without lfy exited $rc, want 1: $out"
-assert_has "$out" "^error: lfy is not on the PATH. Run laptop/new-machine.sh.$"
-[ ! -e "$HOME/work" ] || fail "a run without lfy made ~/work"
+[ "$rc" = 0 ] || fail "a run without lfy exited $rc: $out"
+log_has "^sfy factory-folder --create \(in $HOME/work\)$"
+[ -L "$HOME/.sfy/factories/work/local/prompts/lead-memory.md" ] || fail "sfy's factory has no layer link"
+assert_has "$out" "^ok: the web layer is installed and linked to work$"
 
 # An sfy-web without the layer command.
 fresh_vps

@@ -1,44 +1,5 @@
 #!/bin/sh
-# Stand-in for lfy in ~/.local/bin. "up" and plain "lfy" make the lead ready, which
-# $FAKE_STATE/lead-ready records. "up" fails when $FAKE_STATE/lead-fails or ./.lead-fails
-# exists. When $FAKE_STATE/lead-waits exists, "up" exits 0 and the lead stays not ready.
-# "factory-folder" knows the factory folder of the current folder, and --check exits 4 while
-# there is none. "lead status" says "running" when the lead is ready.
+# Stand-in for lfy in ~/.local/bin. Like the real one, it passes each command on to sfy with the
+# name prefix lfy-. test/fakes/sfy says what each command does.
 printf 'lfy %s (in %s)\n' "${*:-in-place}" "$PWD" >>"$FAKE_LOG"
-factory=$HOME/.sfy/factories/lfy-${PWD##*/}
-case $* in
-"factory-folder --create")
-	mkdir -p "$factory"
-	echo "$factory"
-	;;
-"factory-folder --check")
-	[ -d "$factory" ] || exit 4
-	echo "$factory"
-	;;
-"lead status")
-	if [ -e "$FAKE_STATE/lead-ready" ]; then
-		echo running
-	else
-		echo stopped
-	fi
-	;;
-"lead status --ready")
-	if [ -e "$FAKE_STATE/lead-ready" ]; then
-		echo ready
-	else
-		echo "not ready"
-	fi
-	;;
-up)
-	if [ -e "$FAKE_STATE/lead-fails" ] || [ -e .lead-fails ]; then
-		echo "the lead did not start: its SessionStart hook did not run within 1m30s"
-		exit 1
-	fi
-	if [ -e "$FAKE_STATE/lead-waits" ]; then
-		echo "The lead already runs and was shown."
-	else
-		: >"$FAKE_STATE/lead-ready"
-	fi
-	;;
-"") : >"$FAKE_STATE/lead-ready" ;;
-esac
+SFY_NAME_PREFIX=lfy- exec sfy "$@"

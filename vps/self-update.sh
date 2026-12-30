@@ -563,7 +563,7 @@ update_layer() {
 
 # factory_runs DIR: the sfy process of the factory in DIR runs.
 factory_runs() {
-	factory=$(cd "$1" 2>/dev/null && lfy factory-folder --check </dev/null 9>&-) || return 1
+	factory=$(cd "$1" 2>/dev/null && "$(factory_command)" factory-folder --check </dev/null 9>&-) || return 1
 	pid=$(cat "$factory/sfy.pid" 2>/dev/null) || return 1
 	[ "$(ps -o comm= -p "$pid")" = sfy ]
 }
@@ -574,7 +574,7 @@ factory_runs() {
 # must not inherit the mark that makes a later run skip the lock.
 restart_factory() {
 	(cd "$1" && unset LAGOM_UPDATE_RESTARTED && systemd-run --user --scope --collect --quiet \
-		--unit="lagom-restart-$(basename "$1")-$(date +%s)" lfy restart </dev/null 9>&-) || return 1
+		--unit="lagom-restart-$(basename "$1")-$(date +%s)" "$(factory_command)" restart </dev/null 9>&-) || return 1
 	tries=0
 	until factory_runs "$1" && lead_ready "$1" </dev/null 9>&-; do
 		tries=$((tries + 1))
@@ -639,7 +639,7 @@ restart_factories() {
 		if grep -qxF "$folder" "$state/restart-done" 2>/dev/null; then
 			continue
 		fi
-		# lfy restart would also start a lead that does not run.
+		# A restart would also start a lead that does not run.
 		if ! lead_ready "$folder" </dev/null 9>&-; then
 			printf 'note: the lead in %s is not ready, so its factory does not restart\n' "$folder"
 			waiting="$waiting $(basename "$folder" | plain)"

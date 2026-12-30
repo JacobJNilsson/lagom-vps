@@ -99,6 +99,8 @@ enabled_apply() {
 }
 
 fix="vps/first-factory.sh --factory $dir"
+command=$(factory_command)
+name=$(factory_name "$dir")
 ensure "the folder ~/$dir exists" folder_ok folder_apply "$fix"
 if [ "$check" = 0 ]; then
 	run lagom-trust add "$folder"
@@ -109,15 +111,15 @@ ensure "the unit $unit is current" unit_ok unit_apply "$fix"
 ensure "$unit starts the factories at boot" enabled_ok enabled_apply "$fix"
 
 if [ "$check" = 1 ]; then
-	if ! have lfy || ! have lagom-trust; then
-		miss "lfy and lagom-trust are on the PATH" "run laptop/new-machine.sh"
+	if ! have "$command" || ! have lagom-trust; then
+		miss "$command and lagom-trust are on the PATH" "run laptop/new-machine.sh"
 	elif lead_ready "$folder"; then
-		ok "the lead of lfy-$dir is ready"
+		ok "the lead of $name is ready"
 	else
-		miss "the lead of lfy-$dir is ready" "$fix"
+		miss "the lead of $name is ready" "$fix"
 	fi
 elif ! run sh "$here/start-factories.sh" --only "$folder"; then
-	printf 'PERSON: The lead of lfy-%s needs an answer in its terminal.\n' "$dir"
+	printf 'PERSON: The lead of %s needs an answer in its terminal.\n' "$name"
 	printf '        Answer the dialog there. To leave a tmux session and keep the lead running, press Ctrl-b d.\n'
 	exit 3
 fi

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Start the factory of each folder on the autostart list with "lfy up". A folder whose lead is
-# ready is left as it is. The boot unit lagom-factories.service runs this script, and so does
-# vps/first-factory.sh. Run it as your own user.
+# Start the factory of each folder on the autostart list with "sfy up", or with "lfy up" on a
+# machine that has ~/.local/bin/lfy. A folder whose lead is ready is left as it is. The boot unit
+# lagom-factories.service runs this script, and so does vps/first-factory.sh. Run it as your own
+# user.
 #
 # Usage: vps/start-factories.sh [--only DIR]
 #   --only DIR  start only the factory of the folder DIR
@@ -48,13 +49,13 @@ start_factory() {
 		return 0
 	fi
 	name=$(basename "$1")
-	# Without a terminal, sfy waits for proof that the lead started. It also keeps lfy from
-	# reading the list on stdin.
+	# Without a terminal, sfy waits for proof that the lead started. It also keeps the command
+	# from reading the list on stdin.
 	(cd "$1" && systemd-run --user --scope --collect --quiet \
-		--unit="lagom-up-$name-$(date +%s)" lfy up </dev/null) || return 1
-	# lfy up also exits 0 when a lead that is not ready already runs.
+		--unit="lagom-up-$name-$(date +%s)" "$(factory_command)" up </dev/null) || return 1
+	# "up" also exits 0 when a lead that is not ready already runs.
 	lead_ready "$1" || return 1
-	ok "the lead of lfy-$name started"
+	ok "the lead of $(factory_name "$name") started"
 }
 
 # try_factory DIR: start DIR and record a failure.

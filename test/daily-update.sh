@@ -43,9 +43,12 @@ git -C "$tmp/origin" add .
 git -C "$tmp/origin" commit -qm first
 first=$(git -C "$tmp/origin" rev-parse HEAD)
 
-# sfy_file PATH BODY: a sfy that runs BODY.
+# sfy_file PATH BODY: a sfy that runs BODY. It hands the factory commands to the file
+# factory-command, which the function machine writes.
 sfy_file() {
-	printf '#!/bin/sh\n%s\n' "$2" >"$1"
+	# shellcheck disable=SC2016
+	printf '#!/bin/sh\ncase $1 in factory-folder | restart | lead) exec "$FAKE_STATE/factory-command" sfy "$@" ;; esac\n%s\n' \
+		"$2" >"$1"
 	chmod 755 "$1"
 }
 
@@ -73,15 +76,17 @@ machine() {
 	release "echo 0.42.0"
 	# The sfy process that a restart starts has the installed version. A file not-ready,
 	# no-process or restart-fails that names this version makes its lead not ready, the process
-	# end at once, or "lfy restart" fail. A folder with the file .lead-down has no lead that runs.
-	cat >"$HOME/.local/bin/lfy" <<'EOF'
+	# end at once, or "restart" fail. A folder with the file .lead-down has no lead that runs.
+	cat >"$FAKE_STATE/factory-command" <<'EOF'
 #!/bin/sh
-printf 'lfy %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG"
-! (: >&9) 2>/dev/null || echo "lfy holds the lock" >>"$FAKE_LOG"
+command=$1
+shift
+printf '%s %s (in %s)\n' "$command" "$*" "$PWD" >>"$FAKE_LOG"
+! (: >&9) 2>/dev/null || echo "$command holds the lock" >>"$FAKE_LOG"
 case $* in
 "factory-folder --check") echo "$HOME/.sfy/factories/${PWD##*/}" ;;
 restart)
-	[ -z "${LAGOM_UPDATE_RESTARTED:-}" ] || echo "lfy sees the mark of a restarted run" >>"$FAKE_LOG"
+	[ -z "${LAGOM_UPDATE_RESTARTED:-}" ] || echo "$command sees the mark of a restarted run" >>"$FAKE_LOG"
 	version=$("$HOME/.local/bin/sfy" --version)
 	echo "$version" >"$FAKE_STATE/runs-${PWD##*/}"
 	comm=$FAKE_STATE/comm-$(cat "$HOME/.sfy/factories/${PWD##*/}/sfy.pid")
@@ -102,6 +107,9 @@ restart)
 	;;
 esac
 EOF
+	chmod 755 "$FAKE_STATE/factory-command"
+	# shellcheck disable=SC2016
+	printf '#!/bin/sh\nexec "$FAKE_STATE/factory-command" lfy "$@"\n' >"$HOME/.local/bin/lfy"
 	chmod 755 "$HOME/.local/bin/lfy"
 	pid=10
 	for name in one two; do

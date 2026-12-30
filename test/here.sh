@@ -139,4 +139,19 @@ for terminal in "no name" closed; do
 	log_lacks "^tmux (new-session|attach) "
 done
 
+# Without lfy, the factory has the folder's name and sfy runs the lead.
+fresh
+rm "$HOME/.local/bin/lfy"
+echo 3 >"$FAKE_STATE/rc-first-factory"
+echo 3 >"$FAKE_STATE/capture-rc"
+mkdir "$HOME/.sfy/factories/work"
+here
+[ "$rc" = 0 ] || fail "a lead without lfy exited $rc: $out"
+log_has "^sfy factory-folder --check \(in $HOME/work\)$"
+log_has "^tmux new-session -s work-first "
+log_has "^sfy in-place \(in $HOME/work\)$"
+log_lacks "^lfy "
+assert_has "$out" "^The lead of work needs an answer. Log in to Claude here.$"
+assert_has "$out" "^DONE. Open the Machines page. It shows the factory second-work.$"
+
 printf 'here: ok\n'
