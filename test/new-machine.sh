@@ -109,10 +109,15 @@ run_nm --label "Second user"
 [ "$(printf '%s\n' "$out" | sed -n 's/^== \([0-9]\) of 9.*/\1/p' | tr -d '\n')" = 123456789 ] || fail "wrong steps: $out"
 # The factory holds a link for each file of the installed layer.
 layer_files=$(cd "$vps_home/.local/share/sfy-web/layer" && find . -type f | sort)
-links=$(cd "$vps_home/.sfy/factories/lfy-work/local" && find . -type l | sort)
+links=$(cd "$vps_home/.sfy/factories/work/local" && find . -type l | sort)
 [ -n "$links" ] || fail "the factory has no layer link"
 [ "$links" = "$layer_files" ] || fail "wrong layer links: $links"
-assert_has "$out" "^DONE. Open sfy-web. The factory shows as second-lfy-work.$"
+assert_has "$out" "^DONE. Open sfy-web. The factory shows as second-work.$"
+# The new machine gets plain sfy with the lagom defaults.
+grep -qxF "with = [\"$vps_home/src/lagom-factory/defaults\"]" "$vps_home/.sfy/config.toml" || fail "no with line"
+[ ! -e "$vps_home/.local/bin/lfy" ] || fail "the new machine got lfy"
+log_has "^sfy up \(in $vps_home/work\)$"
+log_lacks "^lfy "
 cmp -s "$srv_home/sfy-web" "$vps_home/.local/bin/sfy-web" || fail "sfy-web was not copied"
 grep -q "sfy-web node second\" ssh-ed25519 AAAA.*0001 " "$srv_home/.ssh/authorized_keys" || fail "no key on the server"
 assert_has "$out" "^PERSON: The owner of the Claude account logs in now"
@@ -227,14 +232,27 @@ run_nm
 [ "$rc" = 1 ] || fail "no keyscan answer exited $rc, want 1: $out"
 assert_has "$out" "cannot reach SSH on the server at 203.0.113.10:22"
 
-# A lead that does not start opens in tmux on the VPS, where plain lfy runs it in place.
+# A lead that does not start opens in tmux on the VPS, where plain sfy runs it in place.
 fresh_pair
 : >"$FAKE_STATE/lead-fails"
 run_nm
 [ "$rc" = 0 ] || fail "a lead that needs an answer exited $rc: $out"
+log_has "^ssh -t vps tmux new-session -s work-first "
+log_has "^sfy in-place "
+assert_has "$out" "^DONE\."
+
+# A VPS with lfy keeps it: lfy starts the factory and its lead, and the name starts with lfy-.
+fresh_pair
+: >"$FAKE_STATE/lead-fails"
+mkdir -p "$vps_home/.local/bin"
+cp "$repo/test/fixtures/home-bin/lfy" "$vps_home/.local/bin/"
+run_nm
+[ "$rc" = 0 ] || fail "a VPS with lfy exited $rc: $out"
+log_has "^lfy up "
 log_has "^ssh -t vps tmux new-session -s lfy-work-first "
 log_has "^lfy in-place "
-assert_has "$out" "^DONE\."
+assert_has "$out" "^DONE. Open sfy-web. The factory shows as second-lfy-work.$"
+[ "$(readlink "$vps_home/.local/bin/lfy")" = "$vps_home/src/lagom-factory/bin/lfy" ] || fail "lfy is gone"
 
 # With --no-login, the command opens no terminal and prints the line that a person runs.
 fresh_pair
@@ -242,18 +260,18 @@ fresh_pair
 : >"$vps_home/.fake-claude"
 run_nm --no-login
 [ "$rc" = 3 ] || fail "--no-login with a lead exited $rc, want 3: $out"
-assert_has "$out" "^        ssh -t vps 'tmux new-session -s lfy-work-first "
+assert_has "$out" "^        ssh -t vps 'tmux new-session -s work-first "
 log_lacks "^ssh -t |^tmux new-session"
 
 # A session that is there is opened again. A lead that stays not ready stops the command.
 rm "$FAKE_STATE/lead-fails"
 : >"$FAKE_STATE/lead-waits"
-: >"$FAKE_STATE/tmux-lfy-work-first"
+: >"$FAKE_STATE/tmux-work-first"
 reset_log
 run_nm
 [ "$rc" = 1 ] || fail "a waiting lead exited $rc, want 1: $out"
-assert_has "$out" "^PERSON: The lead of lfy-work needs an answer in its terminal.$"
-log_has "^ssh -t vps tmux attach -t lfy-work-first$"
+assert_has "$out" "^PERSON: The lead of work needs an answer in its terminal.$"
+log_has "^ssh -t vps tmux attach -t work-first$"
 log_lacks "^tmux new-session"
 
 printf 'new-machine: ok\n'

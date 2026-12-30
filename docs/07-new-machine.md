@@ -65,7 +65,7 @@ It runs nine steps:
 8. It installs the web layer of sfy-web and links it into the factory of `--factory`. The layer is a set of prompt and config files. It tells the factory's lead how to answer the sfy-web page and write its canvas.
 9. It starts the first factory and starts it again at each boot.
 
-The run ends with `DONE`. Open sfy-web: the factory shows as `second-lfy-work`.
+The run ends with `DONE`. Open sfy-web: the factory shows as `second-work`. On a machine that has `~/.local/bin/lfy`, the scripts use `lfy`, and the name of the factory starts with `lfy-`.
 
 The command does not join the VPS to a tailnet. [Stage 5](05-tailscale.md) does that.
 
@@ -89,10 +89,10 @@ With `--no-login`, the command opens none of these. It prints the `ssh -t` line 
 A lead that the command starts for the first time has the layer. A lead that already runs may lack the newest layer. Step 8 then prints a note, for example for `--factory work`:
 
 ```
-note: the lead of lfy-work runs without the newest web layer. To give it the layer and keep its conversation, run on the VPS: cd ~/work && lfy restart
+note: the lead of work runs without the newest web layer. To give it the layer and keep its conversation, run on the VPS: cd ~/work && sfy restart
 ```
 
-Run `cd ~/work && lfy restart` on the VPS. It restarts only the sfy process, and the lead keeps its conversation.
+Run the command of the note on the VPS. It restarts only the sfy process, and the lead keeps its conversation.
 
 When the factory folder holds a `notes.md`, the note has a second line. It says to ask the lead to copy what still matters in `notes.md` into its canvas. A lead that starts fresh does not read `notes.md`.
 
@@ -107,7 +107,7 @@ A restart of a factory writes a note into the chat of its lead. For that reason,
 1. **sfy**, in the version that `vps/factory-tools.sh` pins. A newer installed sfy stays. A run skips sfy when Claude Code is too old for that version. When the new sfy does not run, the old one comes back from `~/.local/bin/sfy.prev`. When the link `/usr/local/bin/sfy` is missing, the result is `needs a person`. In that case, run `vps/factory-tools.sh`.
 2. **lagom-factory**, from its default branch. A clone with local changes or on another branch stays as it is.
 3. **The web layer**, with `sfy-web layer install`.
-4. **Restart.** After a change, a run restarts each factory on `~/.config/lagom-vps/autostart` whose sfy process runs. It uses `lfy restart`, which keeps the lead and the workers. A factory whose lead is not ready does not restart, and its restart waits for a later night. A restart succeeds when `lfy restart` passes, and then the sfy process runs and the lead is ready within 5 minutes. When the first restart after a change does not succeed, no other factory restarts for that change, also not in a later run. If sfy or lagom-factory changed, the old version comes back, and the run restarts that first factory with it. A clone of lagom-factory with local changes, on another branch or with commits of its own stays as it is. No run takes that pair of versions again until one of them changes.
+4. **Restart.** After a change, a run restarts each factory on `~/.config/lagom-vps/autostart` whose sfy process runs. It uses `sfy restart`, or `lfy restart` on a machine that has `lfy`. A restart keeps the lead and the workers. A factory whose lead is not ready does not restart, and its restart waits for a later night. A restart succeeds when the command passes, and then the sfy process runs and the lead is ready within 5 minutes. When the first restart after a change does not succeed, no other factory restarts for that change, also not in a later run. If sfy or lagom-factory changed, the old version comes back, and the run restarts that first factory with it. A clone of lagom-factory with local changes, on another branch or with commits of its own stays as it is. No run takes that pair of versions again until one of them changes.
 
 - Update every part now, at any hour, on the VPS: `systemctl --user start lagom-update-now.service`
 - Turn automatic updates off: `touch ~/.config/lagom-vps/no-update`. You can still update now. To turn them on, remove the file.
@@ -144,9 +144,11 @@ The web layer stays in the factory. To remove it, delete its links on the VPS an
 
 ```sh
 layer=$(sfy-web layer path) &&
-	find ~/.sfy/factories/lfy-work/local -type l -lname "$layer/*" -delete
-cd ~/work && lfy restart
+	find ~/.sfy/factories/work/local -type l -lname "$layer/*" -delete
+cd ~/work && sfy restart
 ```
+
+On a machine that has `lfy`, the folder is `~/.sfy/factories/lfy-work` and the command is `lfy restart`.
 
 A later run of the command with `--factory work` links the layer again.
 
