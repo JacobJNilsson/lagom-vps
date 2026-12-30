@@ -1,0 +1,237 @@
+#!/bin/sh
+# Test the daily parts of vps/self-update.sh: the web layer and the restart of the factories.
+set -eu
+real_git=$(command -v git)
+real_date=$(command -v date)
+# shellcheck source=harness.sh
+. "$(dirname "$0")/harness.sh"
+
+HOME=$tmp/home
+export HOME TZ=UTC0
+unset XDG_RUNTIME_DIR
+# No scripts to fetch, so each run goes on with the ones of this repo.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$tmp/none.insteadOf" \
+	GIT_CONFIG_VALUE_0=https://github.com/JacobJNilsson/lagom-vps
+
+# The real git, a clock that the test sets, a ps that knows the sfy processes and a sudo that
+# leaves a mark.
+mkdir "$tmp/bin"
+ln -s "$real_git" "$tmp/bin/git"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase " $* " in *" -d "*) exec %s "$@" ;; esac\nexec %s -d "@$(cat "$FAKE_STATE/now")" "$@"\n' \
+	"$real_date" "$real_date" >"$tmp/bin/date"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nfor pid; do :; done\ncat "$FAKE_STATE/comm-$pid" 2>/dev/null\n' >"$tmp/bin/ps"
+printf '#!/bin/sh\ntouch "%s/sudo-called"\n' "$tmp" >"$tmp/bin/sudo"
+chmod 755 "$tmp/bin/date" "$tmp/bin/ps" "$tmp/bin/sudo"
+PATH=$tmp/bin:$PATH
+
+state=$HOME/.local/state/lagom-vps
+day=$("$real_date" -d '2026-03-10 00:00' +%s)
+
+# machine: a current machine with two running factories, at 03:10, whose last try was a day
+# before.
+machine() {
+	reset_state
+	rm -rf "$HOME"
+	mkdir -p "$HOME/.local/bin" "$HOME/.config/lagom-vps" "$state"
+	cp "$repo/test/fixtures/home-bin/sfy-web" "$HOME/.local/bin/"
+	sh "$HOME/.local/bin/sfy-web" layer install >/dev/null
+	# A file not-ready, no-process or restart-fails makes the lead of each restarted factory not
+	# ready, its sfy process end at once, or "lfy restart" fail. A folder with the file
+	# .lead-down has no lead that runs.
+	cat >"$HOME/.local/bin/lfy" <<'EOF'
+#!/bin/sh
+printf 'lfy %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG"
+! (: >&9) 2>/dev/null || echo "lfy holds the lock" >>"$FAKE_LOG"
+case $* in
+"factory-folder --check") echo "$HOME/.sfy/factories/${PWD##*/}" ;;
+restart)
+	[ -z "${LAGOM_UPDATE_RESTARTED:-}" ] || echo "lfy sees the mark of a restarted run" >>"$FAKE_LOG"
+	: >"$FAKE_STATE/restarted-${PWD##*/}"
+	[ ! -e "$FAKE_STATE/no-process" ] ||
+		rm "$FAKE_STATE/comm-$(cat "$HOME/.sfy/factories/${PWD##*/}/sfy.pid")"
+	[ ! -e "$FAKE_STATE/restart-fails" ] || exit 1
+	;;
+"lead status --ready")
+	if [ -e .lead-down ] || { [ -e "$FAKE_STATE/not-ready" ] && [ -e "$FAKE_STATE/restarted-${PWD##*/}" ]; }; then
+		echo "not ready"
+	else
+		echo ready
+	fi
+	;;
+esac
+EOF
+	chmod 755 "$HOME/.local/bin/lfy"
+	pid=10
+	for name in one two; do
+		mkdir -p "$HOME/$name" "$HOME/.sfy/factories/$name"
+		pid=$((pid + 1))
+		echo "$pid" >"$HOME/.sfy/factories/$name/sfy.pid"
+		echo sfy >"$FAKE_STATE/comm-$pid"
+		printf '%s\n' "$HOME/$name" >>"$HOME/.config/lagom-vps/autostart"
+	done
+	at 3
+	echo $((day + 3 * 3600 - 86400)) >"$state/daily"
+}
+
+# at HOURS: the clock shows HOURS after the start of the test day.
+at() {
+	echo $((day + $1 * 3600)) >"$FAKE_STATE/now"
+}
+
+# new_layer: the next install of the web layer changes it.
+new_layer() {
+	rm -r "$HOME/.local/share/sfy-web"
+}
+
+update() {
+	reset_log
+	rc=0
+	out=$(sh "$repo/vps/self-update.sh" "$@" 2>&1) || rc=$?
+}
+
+# entry PART RESULT: update.json says that PART ended with RESULT.
+entry() {
+	grep -q "\"$1\":{[^}]*\"result\":\"$2\"" "$state/update.json" ||
+		fail "want $1 $2 in $(cat "$state/update.json"): $out"
+}
+
+idle() {
+	log_lacks "^lfy |^sfy-web layer install"
+}
+
+restarts() {
+	grep -c "^lfy restart (in $HOME/$1)\$" "$FAKE_LOG" || true
+}
+
+# Outside the hours nothing of the daily parts runs, except with --now.
+machine
+new_layer
+at 12
+echo $((day + 3 * 3600)) >"$state/daily"
+update
+[ "$rc" = 0 ] || fail "a run by day exited $rc: $out"
+idle
+update --now
+[ "$rc" = 0 ] || fail "--now exited $rc: $out"
+entry layer updated
+
+# A night has one try. A last try of more than 26 hours ago allows one at any hour.
+machine
+update
+entry layer current
+at 4
+update
+idle
+at $((24 + 5))
+update
+idle
+at $((24 + 6))
+update
+log_has "^sfy-web layer install"
+
+# The first run of a machine records the time and leaves the parts to the next night.
+machine
+rm "$state/daily"
+new_layer
+at 14
+update
+[ "$rc" = 0 ] || fail "a first run exited $rc: $out"
+idle
+at 27
+update
+entry layer updated
+entry restart updated
+
+# The switch for automatic updates also turns the daily parts off, except with --now.
+machine
+: >"$HOME/.config/lagom-vps/no-update"
+update
+idle
+update --now
+entry layer current
+
+# Without a change no factory restarts.
+machine
+update
+[ "$rc" = 0 ] || fail "a current machine exited $rc: $out"
+entry restart current
+log_lacks "^lfy "
+
+# A change restarts each running factory in its own scope. A stopped factory stays stopped.
+machine
+new_layer
+rm "$FAKE_STATE/comm-11"
+export LAGOM_UPDATE_RESTARTED=1
+update 9>"$tmp/inherited-lock"
+unset LAGOM_UPDATE_RESTARTED
+[ "$rc" = 0 ] || fail "a new layer exited $rc: $out"
+entry restart updated
+[ "$(restarts one) $(restarts two)" = "0 1" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
+log_has "^systemd-run --user --scope .*--unit=lagom-restart-two-[0-9]+ lfy restart "
+log_lacks "holds the lock|mark of a restarted run"
+[ ! -e "$state/restart-due" ] || fail "the restart is still due"
+
+# A factory whose lead does not run is left alone, and only its restart stays due. It is not the
+# first restart of the change, so its failure does not count as the first one.
+machine
+new_layer
+touch "$HOME/one/.lead-down"
+update
+[ "$(restarts one) $(restarts two)" = "0 1" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
+assert_has "$out" "the restart waits for: one"
+rm "$HOME/one/.lead-down"
+: >"$FAKE_STATE/not-ready"
+at 27
+update
+[ "$(restarts one) $(restarts two)" = "1 0" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
+assert_has "$out" "no ready lead after the restart of: one"
+[ ! -e "$state/restart-due" ] || fail "the restart is still due"
+
+# A change while a restart waits restarts every factory again.
+machine
+new_layer
+touch "$HOME/one/.lead-down"
+update
+rm "$HOME/one/.lead-down"
+new_layer
+at 27
+update
+[ "$(restarts one) $(restarts two)" = "1 1" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
+
+# A first factory whose restart fails, loses its sfy process or gets no ready lead stops the
+# restarts, and no later night tries them again.
+for failure in not-ready no-process restart-fails; do
+	machine
+	new_layer
+	: >"$FAKE_STATE/$failure"
+	update
+	[ "$rc" = 1 ] || fail "$failure: a failed restart exited $rc, want 1: $out"
+	[ "$(restarts one) $(restarts two)" = "1 0" ] || fail "$failure: wrong restarts: $(cat "$FAKE_LOG")"
+	entry restart failed
+	assert_has "$out" "the lead of one did not get ready, so no other factory restarted"
+	at 27
+	update
+	entry restart current
+done
+
+# A failed install of the layer does not stop the restart part.
+machine
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$2" != install ]\n' >"$HOME/.local/bin/sfy-web"
+update
+[ "$rc" = 1 ] || fail "a failed install exited $rc, want 1: $out"
+entry layer failed
+entry restart current
+
+# A machine without an autostart list has no factory to restart.
+machine
+new_layer
+rm "$HOME/.config/lagom-vps/autostart"
+update
+[ "$rc" = 0 ] || fail "a machine without the list exited $rc: $out"
+entry restart updated
+
+[ ! -e "$tmp/sudo-called" ] || fail "a run called sudo"
+printf 'daily-update: ok\n'

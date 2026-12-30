@@ -3,8 +3,12 @@
 # your sfy-web server. A timer of systemd starts a run every 15 to 20 minutes. Run it as your
 # own user.
 #
+# The daily parts are the web layer and the restart of the factories. A run takes them when it
+# is the first one between 03:00 and 05:00, or when the last try is more than 26 hours ago. The
+# first run of a machine only records its time as the last try.
+#
 # Usage: vps/self-update.sh [--check] [--dry-run] [--now | --install]
-#   --now      also run when ~/.config/lagom-vps/no-update exists
+#   --now      take the daily parts at any hour, also when ~/.config/lagom-vps/no-update exists
 #   --install  write the units that run this script, and turn the timer on
 #   --check    change nothing, print MISSING with a fix, exit 1 when anything is missing
 #   --dry-run  print each change instead of making it
@@ -13,8 +17,9 @@
 # installed ones. After 3 starts without a result, it starts the ones in lagom-vps.old.
 #
 # ~/.local/state/lagom-vps/update.json holds the result of the last run: running, current,
-# updated, failed or skipped. A new sfy-web that does not link gives way to the old one. After
-# 3 such failures of one file, no run takes that file again.
+# updated, failed or skipped. It also holds the last entry of each daily part. A new sfy-web
+# that does not link gives way to the old one. After 3 such failures of one file, no run takes
+# that file again.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -79,8 +84,7 @@ Description=Update lagom-vps and sfy-web
 
 [Service]
 Type=oneshot
-Nice=10
-TimeoutStartSec=30min
+TimeoutStartSec=2h
 ExecStart=/bin/sh %h/.local/state/lagom-vps-start.sh $1
 EOF
 }
@@ -156,8 +160,24 @@ sha=
 record() {
 	printf 'update: %s: %s\n' "$1" "$2"
 	[ "$check$dry_run" = 00 ] || return 0
-	printf '{"time":"%s","result":"%s","sha256":"%s","text":"%s"}\n' \
-		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$sha" "$2" >"$state/update.json.new"
+	top=$(printf '"time":"%s","result":"%s","sha256":"%s","text":"%s"' \
+		"$(utc_time)" "$1" "$sha" "$2")
+	write_result
+}
+
+utc_time() {
+	date -u +%Y-%m-%dT%H:%M:%SZ
+}
+
+# write_result: write update.json from the result of sfy-web and the entries of the daily parts.
+write_result() {
+	{
+		printf '{%s' "$top"
+		for key in layer restart; do
+			[ ! -f "$state/part-$key" ] || printf ',"%s":%s' "$key" "$(cat "$state/part-$key")"
+		done
+		printf '}\n'
+	} >"$state/update.json.new"
 	mv "$state/update.json.new" "$state/update.json"
 }
 
@@ -170,14 +190,18 @@ conclude() {
 	if [ "$fetched" = 1 ] && [ "$dir" = "$share.old" ]; then
 		text="the newest scripts do not run, so the ones before them run. $text"
 	fi
-	record "$1" "$text"
+	result=$1
+	record "$result" "$text"
 	# The file ok says that these scripts work, also when the result is failed.
 	if [ "$fetched$check$dry_run" = 100 ] && [ "$dir" = "$share" ]; then
 		: >"$share/ok"
 	fi
+	if [ "$fetched$check$dry_run" = 100 ] && daily_due; then
+		update_daily
+	fi
 	trap - EXIT
 	[ "$check" = 0 ] || finish_check
-	[ "$1" != failed ] || exit 1
+	[ "$result" != failed ] && [ "$parts_failed" = 0 ] || exit 1
 	exit 0
 }
 
@@ -359,6 +383,159 @@ EOF
 	sync
 	mv "$bin.new" "$bin"
 	confirm
+}
+
+# --- daily parts ---------------------------------------------------------
+
+# 1 after a daily part failed.
+parts_failed=0
+
+# plain: drop the characters of stdin that a JSON string must escape.
+plain() {
+	# shellcheck disable=SC1003
+	tr -d '"\\'
+}
+
+# daily_due: this run takes the daily parts.
+daily_due() {
+	[ -z "$now" ] || return 0
+	# The first run only records the time, so a new machine takes the parts at night.
+	if [ ! -f "$state/daily" ]; then
+		date +%s >"$state/daily"
+		return 1
+	fi
+	age=$(($(date +%s) - $(cat "$state/daily")))
+	# 26 hours, for a machine that is off at night.
+	[ "$age" -le 93600 ] || return 0
+	case $(date +%H) in
+	# The window is 2 hours long, so a younger try is from this window.
+	03 | 04) [ "$age" -ge 7200 ] ;;
+	*) return 1 ;;
+	esac
+}
+
+# part NAME RESULT VERSION TEXT: record the entry of one daily part. TEXT needs no JSON escape.
+part() {
+	printf 'update: %s: %s: %s\n' "$1" "$2" "$4"
+	printf '{"time":"%s","result":"%s","version":"%s","text":"%s"}' \
+		"$(utc_time)" "$2" "$3" "$4" >"$state/part-$1"
+	[ "$2" != failed ] || parts_failed=1
+	write_result
+}
+
+# mark_due: each factory needs a restart, also one that restarted for an earlier change. The
+# file restart-due stays after a run that stops early, so the next run restarts them.
+mark_due() {
+	rm -f "$state/restart-done"
+	: >"$state/restart-due"
+}
+
+# layer_sum: a short sum of the installed web layer files.
+layer_sum() {
+	folder=$(sfy-web layer path 2>/dev/null) && [ -d "$folder" ] || return 0
+	(cd "$folder" && find . -type f -exec sha256sum {} + | sort) | sha256sum | cut -c1-12
+}
+
+update_layer() {
+	if ! sfy-web layer path >/dev/null 2>&1; then
+		part layer skipped "" "there is no sfy-web with a web layer"
+		return
+	fi
+	before=$(layer_sum)
+	rc=0
+	timeout 600 sfy-web layer install || rc=$?
+	after=$(layer_sum)
+	[ "$after" = "$before" ] || mark_due
+	if [ "$rc" != 0 ]; then
+		part layer failed "$after" "sfy-web layer install failed, see the journal"
+	elif [ "$after" != "$before" ]; then
+		part layer updated "$after" "the web layer is new"
+	else
+		part layer current "$after" "the web layer is the newest"
+	fi
+}
+
+# factory_runs DIR: the sfy process of the factory in DIR runs.
+factory_runs() {
+	factory=$(cd "$1" 2>/dev/null && lfy factory-folder --check </dev/null 9>&-) || return 1
+	pid=$(cat "$factory/sfy.pid" 2>/dev/null) || return 1
+	[ "$(ps -o comm= -p "$pid")" = sfy ]
+}
+
+# restart_factory DIR: restart the sfy process, and wait at most 5 minutes until it runs and
+# the lead is ready. The lead lives on across a restart, so it can be ready without sfy. The
+# new process lives on in its own scope, so it must not hold the lock of this run. It also
+# must not inherit the mark that makes a later run skip the lock.
+restart_factory() {
+	(cd "$1" && unset LAGOM_UPDATE_RESTARTED && systemd-run --user --scope --collect --quiet \
+		--unit="lagom-restart-$(basename "$1")-$(date +%s)" lfy restart </dev/null 9>&-) || return 1
+	tries=0
+	until factory_runs "$1" && lead_ready "$1" </dev/null 9>&-; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 60 ] || return 1
+		sleep 5
+	done
+}
+
+restart_factories() {
+	if [ ! -f "$state/restart-due" ]; then
+		part restart current "" "nothing changed, so no factory restarted"
+		return
+	fi
+	# The file restart-done lists the factories that restarted for this change. After one of
+	# them, a failed restart does not stop the others.
+	proven=0
+	[ ! -s "$state/restart-done" ] || proven=1
+	count=0
+	bad=
+	waiting=
+	stopped=
+	list=$HOME/.config/lagom-vps/autostart
+	[ -f "$list" ] || list=/dev/null
+	while IFS= read -r folder || [ -n "$folder" ]; do
+		if [ -z "$folder" ] || ! factory_runs "$folder"; then
+			continue
+		fi
+		if grep -qxF "$folder" "$state/restart-done" 2>/dev/null; then
+			continue
+		fi
+		# lfy restart would also start a lead that does not run.
+		if ! lead_ready "$folder" </dev/null 9>&-; then
+			printf 'note: the lead in %s is not ready, so its factory does not restart\n' "$folder"
+			waiting="$waiting $(basename "$folder" | plain)"
+			continue
+		fi
+		count=$((count + 1))
+		if ! restart_factory "$folder"; then
+			if [ "$proven" = 0 ] && [ "$count" = 1 ]; then
+				stopped=$(basename "$folder" | plain)
+				break
+			fi
+			bad="$bad $(basename "$folder" | plain)"
+		fi
+		printf '%s\n' "$folder" >>"$state/restart-done"
+	done <"$list"
+	if [ -n "$stopped" ] || [ -z "$waiting" ]; then
+		rm -f "$state/restart-due" "$state/restart-done"
+	fi
+	if [ -n "$stopped" ]; then
+		part restart failed "" "the lead of $stopped did not get ready, so no other factory restarted"
+		return
+	fi
+	outcome=updated
+	[ "$count" != 0 ] || [ -z "$waiting" ] || outcome=skipped
+	[ -z "$waiting" ] || waiting=", and the restart waits for:$waiting"
+	if [ -n "$bad" ]; then
+		part restart failed "" "no ready lead after the restart of:$bad$waiting"
+	else
+		part restart "$outcome" "" "restarted $count running factories$waiting"
+	fi
+}
+
+update_daily() {
+	date +%s >"$state/daily"
+	update_layer
+	restart_factories
 }
 
 # --- run -----------------------------------------------------------------
