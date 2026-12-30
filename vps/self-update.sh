@@ -22,7 +22,8 @@
 # ~/.local/state/lagom-vps/update.json holds the result of the last run: running, current,
 # updated, failed or skipped. It also holds the last entry of each daily part, whose result can
 # be "needs a person". A new sfy-web that does not link gives way to the old one. After 3 such
-# failures of one file, no run takes that file again.
+# failures of one file, no run takes that file again. The result of a run that skips it for this
+# reason also holds "given_up":true.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -157,14 +158,18 @@ fi
 
 # The SHA-256 of the sfy-web that the result is about.
 sha=
+# The JSON member given_up of the next result, or empty for a result without it.
+given_up=
 
 # record RESULT TEXT: print the result, and write it to update.json unless the run only looks.
 # TEXT needs no JSON escape.
 record() {
 	printf 'update: %s: %s\n' "$1" "$2"
 	[ "$check$dry_run" = 00 ] || return 0
-	top=$(printf '"time":"%s","result":"%s","sha256":"%s","text":"%s"' \
-		"$(utc_time)" "$1" "$sha" "$2")
+	top=$(printf '"time":"%s","result":"%s","sha256":"%s","text":"%s"%s' \
+		"$(utc_time)" "$1" "$sha" "$2" "$given_up")
+	# A later result of this run, such as of a run that stops early, does not take the member.
+	given_up=
 	write_result
 }
 
@@ -356,6 +361,7 @@ EOF
 	failures=$(grep -cxF "$offered" "$state/failures" 2>/dev/null) || true
 	if [ "${failures:-0}" -ge 3 ]; then
 		sha=$offered
+		given_up=',"given_up":true'
 		conclude skipped "this sfy-web failed 3 times, so no run takes it again"
 	fi
 	# A file that changed less than 15 minutes ago can still change.
