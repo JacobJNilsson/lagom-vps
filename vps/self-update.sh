@@ -3,9 +3,9 @@
 # your sfy-web server. A timer of systemd starts a run every 15 to 20 minutes. Run it as your
 # own user.
 #
-# The daily parts are sfy, the web layer and the restart of the factories. A run takes them
-# when it is the first one between 03:00 and 05:00, or when the last try is more than 26 hours
-# ago. The first run of a machine only records its time as the last try.
+# The daily parts are sfy, lagom-factory, the web layer and the restart of the factories. A run
+# takes them when it is the first one between 03:00 and 05:00, or when the last try is more than
+# 26 hours ago. The first run of a machine only records its time as the last try.
 #
 # Usage: vps/self-update.sh [--check] [--dry-run] [--now | --install]
 #   --now      take the daily parts at any hour, also when ~/.config/lagom-vps/no-update exists
@@ -13,8 +13,8 @@
 #   --check    change nothing, print MISSING with a fix, exit 1 when anything is missing
 #   --dry-run  print each change instead of making it
 #
-# A new sfy that leaves the first restarted lead not ready gives way to the old one. No run
-# takes that version again.
+# A new sfy or lagom-factory that leaves the first restarted lead not ready gives way to the old
+# one. No run takes that pair of versions again.
 #
 # The units run ~/.local/state/lagom-vps-start.sh, which chooses the scripts. It starts the
 # installed ones. After 3 starts without a result, it starts the ones in lagom-vps.old.
@@ -176,7 +176,7 @@ utc_time() {
 write_result() {
 	{
 		printf '{%s' "$top"
-		for key in sfy layer restart; do
+		for key in sfy lagom-factory layer restart; do
 			[ ! -f "$state/part-$key" ] || printf ',"%s":%s' "$key" "$(cat "$state/part-$key")"
 		done
 		printf '}\n'
@@ -427,6 +427,7 @@ part() {
 }
 
 sfy_bin=$HOME/.local/bin/sfy
+lagom_dir=$HOME/src/lagom-factory
 
 # installed_sfy: the version of sfy, or nothing when it does not run.
 installed_sfy() {
@@ -437,22 +438,58 @@ put_back_sfy() {
 	[ ! -x "$sfy_bin.prev" ] || { cp -p "$sfy_bin.prev" "$sfy_bin.new" && mv "$sfy_bin.new" "$sfy_bin"; }
 }
 
-# target_sfy: the sfy version that an update would leave.
-target_sfy() {
-	pin=$(sed -n 's/^sfy_version=//p' "$here/factory-tools.sh" | head -n 1)
-	printf '%s\n%s\n' "$pin" "$(installed_sfy)" | sort -V | tail -n 1
+lagom_commit() {
+	git -C "$lagom_dir" rev-parse HEAD 2>/dev/null || echo -
 }
 
-# mark_due [OLD_SFY]: each factory needs a restart, also one that restarted for an earlier
-# change. The file restart-due holds the sfy to put back, and is empty when sfy did not change.
-# It stays after a run that stops early, so the next run restarts the factories.
+# lagom_default: the remote branch that the clone follows.
+lagom_default() {
+	git -C "$lagom_dir" symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main
+}
+
+# lagom_left: why a run leaves the clone as it is, or nothing when it can update it.
+lagom_left() {
+	if [ ! -d "$lagom_dir/.git" ]; then
+		echo "lagom-factory is not cloned"
+	elif [ -n "$(git -C "$lagom_dir" status --porcelain)" ]; then
+		echo "the clone has local changes"
+	elif [ "origin/$(git -C "$lagom_dir" symbolic-ref --quiet --short HEAD)" != "$(lagom_default)" ]; then
+		echo "the clone is not on its default branch"
+	fi
+}
+
+# target_pair LEFT: the sfy version and the lagom-factory commit that an update would leave.
+target_pair() {
+	pin=$(sed -n 's/^sfy_version=//p' "$here/factory-tools.sh" | head -n 1)
+	version=$(printf '%s\n%s\n' "$pin" "$(installed_sfy)" | sort -V | tail -n 1)
+	commit=$(lagom_commit)
+	if [ -z "$1" ]; then
+		# Without the network, the pair holds the commit of the last fetch.
+		GIT_TERMINAL_PROMPT=0 timeout 600 git -C "$lagom_dir" fetch --quiet || :
+		commit=$(git -C "$lagom_dir" rev-parse "$(lagom_default)")
+	fi
+	printf '%s %s\n' "$version" "$commit"
+}
+
+# read_due: set due_sfy and due_commit from the file restart-due, which holds the versions to
+# put back. Each is "-" for a part with nothing to put back. The file can also hold the sfy
+# alone without a line end, or nothing.
+read_due() {
+	due_sfy='' due_commit=''
+	[ ! -f "$state/restart-due" ] || read -r due_sfy due_commit <"$state/restart-due" || :
+	due_sfy=${due_sfy:--} due_commit=${due_commit:--}
+}
+
+# mark_due OLD_SFY OLD_COMMIT: the factories need a restart. An argument is "-" for a part that
+# did not change. A run that stops early leaves the file to the next one.
 mark_due() {
-	due_sfy=
-	# After a factory restarted for the earlier change, the sfy of that change works, so the one
-	# before it is not one to put back.
-	[ -s "$state/restart-done" ] || due_sfy=$(cat "$state/restart-due" 2>/dev/null) || :
-	rm -f "$state/restart-done"
-	printf '%s' "${due_sfy:-${1:-}}" >"$state/restart-due"
+	# The file restart-done lists the factories that already restarted with the earlier
+	# versions. Those versions work, so they are not what to put back.
+	[ ! -s "$state/restart-done" ] || rm -f "$state/restart-due" "$state/restart-done"
+	read_due
+	[ "$due_sfy" != - ] || due_sfy=$1
+	[ "$due_commit" != - ] || due_commit=$2
+	printf '%s %s\n' "$due_sfy" "$due_commit" >"$state/restart-due"
 }
 
 update_sfy() {
@@ -470,11 +507,32 @@ update_sfy() {
 		*) part sfy failed "$old" "the update of sfy failed, see the journal" ;;
 		esac
 	elif [ -n "$(installed_sfy)" ]; then
-		mark_due "$old"
+		mark_due "${old:--}" -
 		part sfy updated "$(installed_sfy)" "sfy is new"
 	else
 		put_back_sfy
 		part sfy failed "$old" "the new sfy does not run, so the old one is back"
+	fi
+}
+
+# update_lagom LEFT: update the clone of lagom-factory. LEFT is the output of lagom_left, and a
+# clone with such a reason stays as it is.
+update_lagom() {
+	before=$(lagom_commit)
+	if [ -n "$1" ]; then
+		part lagom-factory skipped "$before" "$1"
+		return
+	fi
+	rc=0
+	GIT_TERMINAL_PROMPT=0 timeout 900 sh "$here/agent-tools.sh" --no-check || rc=$?
+	after=$(lagom_commit)
+	[ "$after" = "$before" ] || mark_due - "$before"
+	if [ "$rc" != 0 ]; then
+		part lagom-factory failed "$after" "the update of lagom-factory failed, see the journal"
+	elif [ "$after" != "$before" ]; then
+		part lagom-factory updated "$after" "lagom-factory is new"
+	else
+		part lagom-factory current "$after" "lagom-factory is the newest"
 	fi
 }
 
@@ -493,7 +551,7 @@ update_layer() {
 	rc=0
 	timeout 600 sfy-web layer install || rc=$?
 	after=$(layer_sum)
-	[ "$after" = "$before" ] || mark_due
+	[ "$after" = "$before" ] || mark_due - -
 	if [ "$rc" != 0 ]; then
 		part layer failed "$after" "sfy-web layer install failed, see the journal"
 	elif [ "$after" != "$before" ]; then
@@ -525,21 +583,36 @@ restart_factory() {
 	done
 }
 
-# roll_back DIR OLD_SFY: the lead of the factory in DIR did not get ready. Put the old sfy
-# back and restart the factory with it. OLD_SFY is empty when sfy did not change.
+# roll_back DIR OLD_SFY OLD_COMMIT: put the old versions back after the factory in DIR did not
+# get ready, and restart it with them.
 roll_back() {
 	name=$(basename "$1" | plain)
-	if [ -z "$2" ]; then
+	if [ "$2$3" = -- ]; then
 		part restart failed "" "the lead of $name did not get ready, so no other factory restarted"
 		return
 	fi
-	installed_sfy >"$state/bad-sfy"
-	put_back_sfy
-	part sfy failed "$(installed_sfy)" "no lead got ready with the new sfy, so the old sfy is back"
+	printf '%s\n' "$pair" >"$state/bad-pair"
+	if [ "$2" != - ]; then
+		put_back_sfy
+		part sfy failed "$(installed_sfy)" "no lead got ready with the new versions, so the old sfy is back"
+	fi
+	if [ "$3" != - ]; then
+		# The restart can wait for nights, so the owner can have changed the clone since its update.
+		reason=$(lagom_left)
+		[ -n "$reason" ] || git -C "$lagom_dir" merge-base --is-ancestor HEAD "$(lagom_default)" ||
+			reason="the clone has commits of its own"
+		if [ -n "$reason" ]; then
+			part lagom-factory failed "$(lagom_commit)" "no lead got ready with the new versions, and $reason, so it stays"
+		elif git -C "$lagom_dir" reset --quiet --keep "$3"; then
+			part lagom-factory failed "$3" "no lead got ready with the new versions, so the old commit is back"
+		else
+			part lagom-factory failed "$(lagom_commit)" "the old commit cannot come back, see the journal"
+		fi
+	fi
 	if restart_factory "$1"; then
-		part restart failed "" "the lead of $name got ready only with the old sfy, so no other factory restarted"
+		part restart failed "" "the lead of $name got ready only with the old versions, so no other factory restarted"
 	else
-		part restart failed "" "the lead of $name does not get ready, also with the old sfy"
+		part restart failed "" "the lead of $name does not get ready, also with the old versions"
 	fi
 }
 
@@ -548,9 +621,9 @@ restart_factories() {
 		part restart current "" "nothing changed, so no factory restarted"
 		return
 	fi
-	due_sfy=$(cat "$state/restart-due")
+	read_due
 	# The file restart-done lists the factories that restarted for this change. After one of
-	# them, a failed restart does not stop the others.
+	# them, a failed restart puts nothing back and does not stop the others.
 	proven=0
 	[ ! -s "$state/restart-done" ] || proven=1
 	count=0
@@ -575,7 +648,7 @@ restart_factories() {
 		count=$((count + 1))
 		if ! restart_factory "$folder"; then
 			if [ "$proven" = 0 ] && [ "$count" = 1 ]; then
-				roll_back "$folder" "$due_sfy"
+				roll_back "$folder" "$due_sfy" "$due_commit"
 				rolled_back=1
 				break
 			fi
@@ -599,11 +672,15 @@ restart_factories() {
 
 update_daily() {
 	date +%s >"$state/daily"
-	target=$(target_sfy)
-	if [ "$target" = "$(cat "$state/bad-sfy" 2>/dev/null)" ]; then
-		part sfy skipped "$(installed_sfy)" "no lead got ready with sfy $target, so no run takes it"
+	left=$(lagom_left)
+	pair=$(target_pair "$left")
+	if [ "$pair" = "$(cat "$state/bad-pair" 2>/dev/null)" ]; then
+		text="no lead got ready with this pair of sfy and lagom-factory, so no run takes it"
+		part sfy skipped "$(installed_sfy)" "$text"
+		part lagom-factory skipped "$(lagom_commit)" "$text"
 	else
 		update_sfy
+		update_lagom "$left"
 	fi
 	update_layer
 	restart_factories
