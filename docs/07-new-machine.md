@@ -86,7 +86,7 @@ The command never restarts a lead or its sfy process to apply the layer.
 
 ## Automatic updates
 
-A machine updates itself. A timer runs `vps/self-update.sh` every 15 to 20 minutes. A run first takes the newest scripts of the public lagom-vps repo from GitHub. It then takes the sfy-web that your server has, also when that version is older. A version waits until it is 15 minutes old on the server. When a new sfy-web gets no link, the old one comes back. After 3 such failures, the machine never takes that file again. A restart of sfy-web stops no factory. A run does not update sfy, lagom-factory or the web layer.
+A machine updates itself. A timer runs `vps/self-update.sh` every 15 to 20 minutes. A run first takes the newest scripts of the public lagom-vps repo from GitHub. It then takes the sfy-web that your server has, also when that version is older. A version waits until it is 15 minutes old on the server. When a new sfy-web gets no link, the old one comes back. After 3 such failures, the machine never takes that file again. A restart of sfy-web stops no factory. A run does not update sfy, lagom-factory or the web layer. A run installs no script with a syntax error. When new scripts reach no result in 3 starts, the machine runs the ones before them until the repo has a newer commit.
 
 - Update now, on the VPS: `systemctl --user start lagom-update-now.service`
 - Turn automatic updates off: `touch ~/.config/lagom-vps/no-update`. You can still update now. To turn them on, remove the file.

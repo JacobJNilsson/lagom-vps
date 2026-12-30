@@ -16,7 +16,7 @@ ln -s "$real_git" "$tmp/bin/git"
 printf '#!/bin/sh\ntouch "%s/sudo-called"\n' "$tmp" >"$tmp/bin/sudo"
 # The commands of the server expand their variables when they run.
 # shellcheck disable=SC2016
-printf '#!/bin/sh\ncp "%s/.local/state/lagom-vps/update.json" "$FAKE_STATE/during"\ncat "$FAKE_STATE/version"\n' \
+printf '#!/bin/sh\n[ ! -e "$FAKE_STATE/power-cut" ] || { rm "$FAKE_STATE/power-cut"; kill -9 "$(cat "$FAKE_STATE/unit-pid")"; }\ncp "%s/.local/state/lagom-vps/update.json" "$FAKE_STATE/during"\ncat "$FAKE_STATE/version"\n' \
 	"$HOME" >"$tmp/bin/sfy-web-version"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\ncat "$FAKE_STATE/offer"\n' >"$tmp/bin/sfy-web-binary"
@@ -235,20 +235,100 @@ mv "$tmp/away" "$tmp/remote"
 assert_has "$out" "^note: cannot fetch"
 result current
 
+# unit_run: run the command of the unit. unit-pid names its process, so a power cut can
+# kill it.
+unit_run() {
+	echo "90 est" >"$FAKE_STATE/link"
+	command=$(sed -n "s|^ExecStart=/bin/sh ||p" "$HOME/.config/systemd/user/lagom-update.service" |
+		sed "s|%h|$HOME|g")
+	rc=0
+	# The inner shell expands its own variables. The command splits into its arguments.
+	# shellcheck disable=SC2016,SC2086
+	out=$(sh -c 'echo $$ >"$FAKE_STATE/unit-pid"; exec sh "$@"' sh $command 2>&1) || rc=$?
+}
+
 # The unit finds the scripts after a power cut between the two renames of an install.
 mv "$share" "$share.new"
-command=$(sed -n "s|^ExecStart=/bin/sh -c '\(.*\)'$|\1|p" "$HOME/.config/systemd/user/lagom-update.service" |
-	sed "s|%h|$HOME|g")
-echo "90 est" >"$FAKE_STATE/link"
-sh -c "$command" >"$tmp/out" 2>&1 || fail "the unit's command failed: $(cat "$tmp/out")"
+unit_run
+[ "$rc" = 0 ] || fail "the unit's command exited $rc: $out"
 [ -f "$share/commit" ] || fail "the scripts are not back"
+
+# working_machine: a machine that ran the newest scripts through its unit.
+working_machine() {
+	machine
+	cp -R "$tmp/remote/lib" "$tmp/remote/vps" "$share/"
+	update --install
+	unit_run
+	good=$(cat "$share/commit")
+}
+
+# push LINE: the remote gets a self-update.sh that runs LINE first.
+push() {
+	cp "$repo/vps/self-update.sh" "$tmp/remote/vps/"
+	sed -i "s/^set -eu\$/&\\n$1/" "$tmp/remote/vps/self-update.sh"
+	git -C "$tmp/remote" commit -qam "$1"
+}
+
+# A script with a syntax error is not installed.
+working_machine
+push "if"
+unit_run
+[ "$rc" = 0 ] || fail "a syntax error exited $rc: $out"
+assert_has "$out" "^note: commit .* has a script with a syntax error"
+[ "$(cat "$share/commit")" = "$good" ] || fail "a script with a syntax error is installed"
+result current
+git -C "$tmp/remote" revert --no-edit HEAD >/dev/null
+
+# A script that exits at once runs in 3 starts of the unit. Then the old one runs, and it
+# updates sfy-web.
+working_machine
+push "echo broken; exit 1"
+unit_run
+for try in 1 2 3; do
+	unit_run
+	assert_has "$out" "^broken\$"
+done
+offer "# new"
+unit_run
+[ "$rc" = 0 ] || fail "the old scripts exited $rc: $out"
+assert_lacks "$out" "^broken\$"
+result updated
+assert_has "$(cat "$state/update.json")" "the newest scripts do not run, so the ones before them run"
+
+# A second broken commit leaves the good folder in place.
+push "echo broken-again; exit 1"
+for try in 1 2 3 4; do
+	unit_run
+	assert_has "$out" "^broken-again\$"
+done
+unit_run
+assert_lacks "$out" "^broken"
+[ "$(cat "$share.old/commit")" = "$good" ] || fail "the good folder is gone"
+
+# The old scripts install a repaired commit, which gets ok.
+push "echo repaired"
+unit_run
+assert_has "$out" "^repaired\$"
+[ -e "$share/ok" ] || fail "the repaired scripts have no ok"
+[ "$(cat "$share.old/commit")" = "$good" ] || fail "a folder without ok replaced the good one"
+assert_lacks "$(cat "$state/update.json")" "do not run"
+
+# A power cut in the first run of a good version: the next start runs that version again.
+working_machine
+push "echo newer"
+: >"$FAKE_STATE/power-cut"
+unit_run
+[ "$rc" = 137 ] || fail "the power cut exited $rc, want 137: $out"
+unit_run
+assert_has "$out" "^newer\$"
+[ -e "$share/ok" ] || fail "the good version has no ok"
 
 # --install writes the units and turns the timer on. A second run changes nothing.
 machine
 update --install
 [ "$rc" = 0 ] || fail "--install exited $rc: $out"
 log_has "^systemctl --user enable --now lagom-update.timer "
-grep -q 'self-update.sh --now' "$HOME/.config/systemd/user/lagom-update-now.service" || fail "no unit for --now"
+grep -q 'lagom-vps-start.sh --now' "$HOME/.config/systemd/user/lagom-update-now.service" || fail "no unit for --now"
 reset_log
 update --install
 [ "$rc" = 0 ] || fail "the second --install exited $rc: $out"

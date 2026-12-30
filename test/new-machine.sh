@@ -143,10 +143,13 @@ assert_has "$out" "^ok: a new login to the VPS works"
 [ -f "$vps_home/.local/share/lagom-vps/vps/host-setup.sh" ] || fail "the scripts are not on the VPS"
 [ -z "$(ls -A "$LAGOM_ROOT/tmp")" ] || fail "the control folder stayed"
 
-# A second run changes nothing: no file, no copy of the binary and no restart.
+# A second run changes nothing: no file, no copy of the binary and no restart. It keeps the
+# scripts that an update run marked with ok as lagom-vps.old.
+: >"$vps_home/.local/share/lagom-vps/ok"
 reset_log
 run_nm --label "Second user"
 [ "$rc" = 0 ] || fail "the second run exited $rc: $out"
+[ -e "$vps_home/.local/share/lagom-vps.old/ok" ] || fail "the scripts with ok are not in lagom-vps.old"
 assert_lacks "$out" "^changed:"
 log_lacks "sfy-web\"\.new|^systemctl --user (start|restart) |^tmux "
 
