@@ -94,6 +94,12 @@ kept() {
 	log_lacks "^systemctl --user (start|restart) sfy-web"
 }
 
+# given_up WANT: update.json is valid JSON, and its given_up is WANT. null means no key.
+given_up() {
+	got=$(jq -c .given_up "$state/update.json") || fail "bad JSON: $(cat "$state/update.json")"
+	[ "$got" = "$1" ] || fail "want given_up $1 in $(cat "$state/update.json")"
+}
+
 # The same SHA-256 changes nothing. The server is asked with the agent's key and pinned host.
 machine
 update
@@ -205,6 +211,7 @@ done
 reset_log
 update
 result skipped
+given_up true
 log_lacks "sfy-web-binary"
 behind 2700
 version 300
@@ -215,10 +222,17 @@ cp "$FAKE_STATE/offer" "$tmp/broken"
 offer "# other"
 update
 result updated
+given_up null
 cp "$tmp/broken" "$FAKE_STATE/offer"
 version
 update
 result skipped
+given_up true
+# A server that does not answer is no reason to give up.
+: >"$FAKE_STATE/ssh-down-ubuntu@203.0.113.10"
+update
+result skipped
+given_up null
 
 # A power cut after the swap: the next run still wants the link, else the old file comes back.
 machine
