@@ -3,9 +3,9 @@
 # your sfy-web server. A timer of systemd starts a run every 15 to 20 minutes. Run it as your
 # own user.
 #
-# The daily parts are the web layer and the restart of the factories. A run takes them when it
-# is the first one between 03:00 and 05:00, or when the last try is more than 26 hours ago. The
-# first run of a machine only records its time as the last try.
+# The daily parts are sfy, the web layer and the restart of the factories. A run takes them
+# when it is the first one between 03:00 and 05:00, or when the last try is more than 26 hours
+# ago. The first run of a machine only records its time as the last try.
 #
 # Usage: vps/self-update.sh [--check] [--dry-run] [--now | --install]
 #   --now      take the daily parts at any hour, also when ~/.config/lagom-vps/no-update exists
@@ -13,13 +13,16 @@
 #   --check    change nothing, print MISSING with a fix, exit 1 when anything is missing
 #   --dry-run  print each change instead of making it
 #
+# A new sfy that leaves the first restarted lead not ready gives way to the old one. No run
+# takes that version again.
+#
 # The units run ~/.local/state/lagom-vps-start.sh, which chooses the scripts. It starts the
 # installed ones. After 3 starts without a result, it starts the ones in lagom-vps.old.
 #
 # ~/.local/state/lagom-vps/update.json holds the result of the last run: running, current,
-# updated, failed or skipped. It also holds the last entry of each daily part. A new sfy-web
-# that does not link gives way to the old one. After 3 such failures of one file, no run takes
-# that file again.
+# updated, failed or skipped. It also holds the last entry of each daily part, whose result can
+# be "needs a person". A new sfy-web that does not link gives way to the old one. After 3 such
+# failures of one file, no run takes that file again.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -173,7 +176,7 @@ utc_time() {
 write_result() {
 	{
 		printf '{%s' "$top"
-		for key in layer restart; do
+		for key in sfy layer restart; do
 			[ ! -f "$state/part-$key" ] || printf ',"%s":%s' "$key" "$(cat "$state/part-$key")"
 		done
 		printf '}\n'
@@ -423,11 +426,56 @@ part() {
 	write_result
 }
 
-# mark_due: each factory needs a restart, also one that restarted for an earlier change. The
-# file restart-due stays after a run that stops early, so the next run restarts them.
+sfy_bin=$HOME/.local/bin/sfy
+
+# installed_sfy: the version of sfy, or nothing when it does not run.
+installed_sfy() {
+	"$sfy_bin" --version 2>/dev/null | head -n 1 | plain
+}
+
+put_back_sfy() {
+	[ ! -x "$sfy_bin.prev" ] || { cp -p "$sfy_bin.prev" "$sfy_bin.new" && mv "$sfy_bin.new" "$sfy_bin"; }
+}
+
+# target_sfy: the sfy version that an update would leave.
+target_sfy() {
+	pin=$(sed -n 's/^sfy_version=//p' "$here/factory-tools.sh" | head -n 1)
+	printf '%s\n%s\n' "$pin" "$(installed_sfy)" | sort -V | tail -n 1
+}
+
+# mark_due [OLD_SFY]: each factory needs a restart, also one that restarted for an earlier
+# change. The file restart-due holds the sfy to put back, and is empty when sfy did not change.
+# It stays after a run that stops early, so the next run restarts the factories.
 mark_due() {
+	due_sfy=
+	# After a factory restarted for the earlier change, the sfy of that change works, so the one
+	# before it is not one to put back.
+	[ -s "$state/restart-done" ] || due_sfy=$(cat "$state/restart-due" 2>/dev/null) || :
 	rm -f "$state/restart-done"
-	: >"$state/restart-due"
+	printf '%s' "${due_sfy:-${1:-}}" >"$state/restart-due"
+}
+
+update_sfy() {
+	old=$(installed_sfy)
+	old_sha=$(sha_of "$sfy_bin" 2>/dev/null)
+	rc=0
+	out=$(timeout 900 sh "$here/factory-tools.sh" --only sfy 2>&1) || rc=$?
+	printf '%s\n' "$out"
+	line=$(printf '%s\n' "$out" | tail -n 1 | plain)
+	if [ "$(sha_of "$sfy_bin" 2>/dev/null)" = "$old_sha" ]; then
+		case $rc in
+		0) part sfy current "$old" "sfy stays" ;;
+		3) part sfy "needs a person" "$old" "$line" ;;
+		4) part sfy skipped "$old" "$line" ;;
+		*) part sfy failed "$old" "the update of sfy failed, see the journal" ;;
+		esac
+	elif [ -n "$(installed_sfy)" ]; then
+		mark_due "$old"
+		part sfy updated "$(installed_sfy)" "sfy is new"
+	else
+		put_back_sfy
+		part sfy failed "$old" "the new sfy does not run, so the old one is back"
+	fi
 }
 
 # layer_sum: a short sum of the installed web layer files.
@@ -477,11 +525,30 @@ restart_factory() {
 	done
 }
 
+# roll_back DIR OLD_SFY: the lead of the factory in DIR did not get ready. Put the old sfy
+# back and restart the factory with it. OLD_SFY is empty when sfy did not change.
+roll_back() {
+	name=$(basename "$1" | plain)
+	if [ -z "$2" ]; then
+		part restart failed "" "the lead of $name did not get ready, so no other factory restarted"
+		return
+	fi
+	installed_sfy >"$state/bad-sfy"
+	put_back_sfy
+	part sfy failed "$(installed_sfy)" "no lead got ready with the new sfy, so the old sfy is back"
+	if restart_factory "$1"; then
+		part restart failed "" "the lead of $name got ready only with the old sfy, so no other factory restarted"
+	else
+		part restart failed "" "the lead of $name does not get ready, also with the old sfy"
+	fi
+}
+
 restart_factories() {
 	if [ ! -f "$state/restart-due" ]; then
 		part restart current "" "nothing changed, so no factory restarted"
 		return
 	fi
+	due_sfy=$(cat "$state/restart-due")
 	# The file restart-done lists the factories that restarted for this change. After one of
 	# them, a failed restart does not stop the others.
 	proven=0
@@ -489,7 +556,7 @@ restart_factories() {
 	count=0
 	bad=
 	waiting=
-	stopped=
+	rolled_back=0
 	list=$HOME/.config/lagom-vps/autostart
 	[ -f "$list" ] || list=/dev/null
 	while IFS= read -r folder || [ -n "$folder" ]; do
@@ -508,20 +575,18 @@ restart_factories() {
 		count=$((count + 1))
 		if ! restart_factory "$folder"; then
 			if [ "$proven" = 0 ] && [ "$count" = 1 ]; then
-				stopped=$(basename "$folder" | plain)
+				roll_back "$folder" "$due_sfy"
+				rolled_back=1
 				break
 			fi
 			bad="$bad $(basename "$folder" | plain)"
 		fi
 		printf '%s\n' "$folder" >>"$state/restart-done"
 	done <"$list"
-	if [ -n "$stopped" ] || [ -z "$waiting" ]; then
+	if [ "$rolled_back" = 1 ] || [ -z "$waiting" ]; then
 		rm -f "$state/restart-due" "$state/restart-done"
 	fi
-	if [ -n "$stopped" ]; then
-		part restart failed "" "the lead of $stopped did not get ready, so no other factory restarted"
-		return
-	fi
+	[ "$rolled_back" = 0 ] || return 0
 	outcome=updated
 	[ "$count" != 0 ] || [ -z "$waiting" ] || outcome=skipped
 	[ -z "$waiting" ] || waiting=", and the restart waits for:$waiting"
@@ -534,6 +599,12 @@ restart_factories() {
 
 update_daily() {
 	date +%s >"$state/daily"
+	target=$(target_sfy)
+	if [ "$target" = "$(cat "$state/bad-sfy" 2>/dev/null)" ]; then
+		part sfy skipped "$(installed_sfy)" "no lead got ready with sfy $target, so no run takes it"
+	else
+		update_sfy
+	fi
 	update_layer
 	restart_factories
 }

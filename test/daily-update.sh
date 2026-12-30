@@ -1,5 +1,6 @@
 #!/bin/sh
-# Test the daily parts of vps/self-update.sh: the web layer and the restart of the factories.
+# Test the daily parts of vps/self-update.sh: sfy, the web layer and the restart of the
+# factories.
 set -eu
 real_git=$(command -v git)
 real_date=$(command -v date)
@@ -7,8 +8,9 @@ real_date=$(command -v date)
 . "$(dirname "$0")/harness.sh"
 
 HOME=$tmp/home
-export HOME TZ=UTC0
+export HOME TZ=UTC0 OS_RELEASE="$tmp/os-release"
 unset XDG_RUNTIME_DIR
+printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$OS_RELEASE"
 # No scripts to fetch, so each run goes on with the ones of this repo.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$tmp/none.insteadOf" \
 	GIT_CONFIG_VALUE_0=https://github.com/JacobJNilsson/lagom-vps
@@ -27,19 +29,40 @@ chmod 755 "$tmp/bin/date" "$tmp/bin/ps" "$tmp/bin/sudo"
 PATH=$tmp/bin:$PATH
 
 state=$HOME/.local/state/lagom-vps
+sfy_bin=$HOME/.local/bin/sfy
 day=$("$real_date" -d '2026-03-10 00:00' +%s)
+
+# sfy_file PATH BODY: a sfy that runs BODY.
+sfy_file() {
+	printf '#!/bin/sh\n%s\n' "$2" >"$1"
+	chmod 755 "$1"
+}
+
+# release BODY: the pinned release holds a sfy that runs BODY.
+release() {
+	fake_release arm64
+	sfy_file "$tmp/release/sfy" "$1"
+	tar -czf "$tmp/release/$sfy" -C "$tmp/release" sfy
+	(cd "$tmp/release" && sha256sum "$sfy" >checksums.txt)
+	rm -rf "$FAKE_STATE/curl-body-github.com"
+	fake_downloads
+}
 
 # machine: a current machine with two running factories, at 03:10, whose last try was a day
 # before.
 machine() {
 	reset_state
 	rm -rf "$HOME"
-	mkdir -p "$HOME/.local/bin" "$HOME/.config/lagom-vps" "$state"
+	mkdir -p "$HOME/.local/bin" "$HOME/.config/lagom-vps" "$state" "$LAGOM_ROOT/usr/local/bin"
 	cp "$repo/test/fixtures/home-bin/sfy-web" "$HOME/.local/bin/"
 	sh "$HOME/.local/bin/sfy-web" layer install >/dev/null
-	# A file not-ready, no-process or restart-fails makes the lead of each restarted factory not
-	# ready, its sfy process end at once, or "lfy restart" fail. A folder with the file
-	# .lead-down has no lead that runs.
+	sfy_file "$sfy_bin" "echo 0.42.0"
+	ln -s "$sfy_bin" "$LAGOM_ROOT/usr/local/bin/sfy"
+	claude 2.1.257
+	release "echo 0.42.0"
+	# The sfy process that a restart starts has the installed version. A file not-ready,
+	# no-process or restart-fails that names this version makes its lead not ready, the process
+	# end at once, or "lfy restart" fail. A folder with the file .lead-down has no lead that runs.
 	cat >"$HOME/.local/bin/lfy" <<'EOF'
 #!/bin/sh
 printf 'lfy %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG"
@@ -48,13 +71,19 @@ case $* in
 "factory-folder --check") echo "$HOME/.sfy/factories/${PWD##*/}" ;;
 restart)
 	[ -z "${LAGOM_UPDATE_RESTARTED:-}" ] || echo "lfy sees the mark of a restarted run" >>"$FAKE_LOG"
-	: >"$FAKE_STATE/restarted-${PWD##*/}"
-	[ ! -e "$FAKE_STATE/no-process" ] ||
-		rm "$FAKE_STATE/comm-$(cat "$HOME/.sfy/factories/${PWD##*/}/sfy.pid")"
-	[ ! -e "$FAKE_STATE/restart-fails" ] || exit 1
+	version=$("$HOME/.local/bin/sfy" --version)
+	echo "$version" >"$FAKE_STATE/runs-${PWD##*/}"
+	comm=$FAKE_STATE/comm-$(cat "$HOME/.sfy/factories/${PWD##*/}/sfy.pid")
+	if [ "$version" = "$(cat "$FAKE_STATE/no-process" 2>/dev/null)" ]; then
+		rm -f "$comm"
+	else
+		echo sfy >"$comm"
+	fi
+	[ "$version" != "$(cat "$FAKE_STATE/restart-fails" 2>/dev/null)" ] || exit 1
 	;;
 "lead status --ready")
-	if [ -e .lead-down ] || { [ -e "$FAKE_STATE/not-ready" ] && [ -e "$FAKE_STATE/restarted-${PWD##*/}" ]; }; then
+	runs=$(cat "$FAKE_STATE/runs-${PWD##*/}" 2>/dev/null)
+	if [ -e .lead-down ] || { [ -n "$runs" ] && [ "$runs" = "$(cat "$FAKE_STATE/not-ready" 2>/dev/null)" ]; }; then
 		echo "not ready"
 	else
 		echo ready
@@ -73,6 +102,16 @@ EOF
 	done
 	at 3
 	echo $((day + 3 * 3600 - 86400)) >"$state/daily"
+}
+
+claude() {
+	printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$1" >"$HOME/.local/bin/claude"
+	chmod 755 "$HOME/.local/bin/claude"
+}
+
+# old_sfy: the installed sfy is older than the pin.
+old_sfy() {
+	sfy_file "$sfy_bin" "echo 0.40.0"
 }
 
 # at HOURS: the clock shows HOURS after the start of the test day.
@@ -98,7 +137,7 @@ entry() {
 }
 
 idle() {
-	log_lacks "^lfy |^sfy-web layer install"
+	log_lacks "^(curl|lfy) |^sfy-web layer install"
 }
 
 restarts() {
@@ -174,19 +213,21 @@ log_lacks "holds the lock|mark of a restarted run"
 [ ! -e "$state/restart-due" ] || fail "the restart is still due"
 
 # A factory whose lead does not run is left alone, and only its restart stays due. It is not the
-# first restart of the change, so its failure does not count as the first one.
+# first restart of the change, so its failure does not count as the first one, and a new sfy
+# that another factory runs stays.
 machine
-new_layer
+old_sfy
 touch "$HOME/one/.lead-down"
 update
 [ "$(restarts one) $(restarts two)" = "0 1" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
 assert_has "$out" "the restart waits for: one"
 rm "$HOME/one/.lead-down"
-: >"$FAKE_STATE/not-ready"
+echo 0.42.0 >"$FAKE_STATE/not-ready"
 at 27
 update
 [ "$(restarts one) $(restarts two)" = "1 0" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
 assert_has "$out" "no ready lead after the restart of: one"
+[ "$("$sfy_bin" --version)" = 0.42.0 ] || fail "a sfy that a factory runs was put back"
 [ ! -e "$state/restart-due" ] || fail "the restart is still due"
 
 # A change while a restart waits restarts every factory again.
@@ -205,7 +246,7 @@ update
 for failure in not-ready no-process restart-fails; do
 	machine
 	new_layer
-	: >"$FAKE_STATE/$failure"
+	echo 0.42.0 >"$FAKE_STATE/$failure"
 	update
 	[ "$rc" = 1 ] || fail "$failure: a failed restart exited $rc, want 1: $out"
 	[ "$(restarts one) $(restarts two)" = "1 0" ] || fail "$failure: wrong restarts: $(cat "$FAKE_LOG")"
@@ -215,6 +256,82 @@ for failure in not-ready no-process restart-fails; do
 	update
 	entry restart current
 done
+
+# A new sfy replaces an older one, and keeps it in sfy.prev.
+machine
+old_sfy
+update
+[ "$rc" = 0 ] || fail "a new sfy exited $rc: $out"
+entry sfy updated
+entry restart updated
+[ "$("$sfy_bin" --version) $("$sfy_bin.prev" --version)" = "0.42.0 0.40.0" ] || fail "wrong sfy files"
+
+# An old Claude Code skips sfy, and the other parts go on.
+machine
+old_sfy
+claude 2.1.256
+new_layer
+update
+[ "$rc" = 0 ] || fail "an old claude exited $rc: $out"
+entry sfy skipped
+assert_has "$out" "Claude Code 2.1.256 is older than 2.1.257"
+entry layer updated
+entry restart updated
+log_lacks "^curl "
+
+# Without the link, sfy needs a person, because the link takes sudo.
+machine
+old_sfy
+rm "$LAGOM_ROOT/usr/local/bin/sfy"
+update
+entry sfy "needs a person"
+log_lacks "^curl "
+
+# A new sfy that does not run is put back, and the failed part does not stop the next ones.
+machine
+old_sfy
+new_layer
+release "exit 1"
+update
+[ "$rc" = 1 ] || fail "a broken sfy exited $rc, want 1: $out"
+entry sfy failed
+[ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "the old sfy is not back"
+entry layer updated
+entry restart updated
+
+# A first factory whose restart fails, loses its sfy process or gets no ready lead with a new
+# sfy brings the old one back, and the others are not touched. No run takes that version again.
+for failure in not-ready no-process restart-fails; do
+	machine
+	old_sfy
+	echo 0.42.0 >"$FAKE_STATE/$failure"
+	update
+	[ "$rc" = 1 ] || fail "$failure: a bad sfy exited $rc, want 1: $out"
+	[ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "$failure: the old sfy is not back"
+	[ "$(restarts one) $(restarts two)" = "2 0" ] || fail "$failure: wrong restarts: $(cat "$FAKE_LOG")"
+	assert_has "$out" "the lead of one got ready only with the old sfy"
+	entry sfy failed
+	entry restart failed
+	at 27
+	update
+	entry sfy skipped
+	log_lacks "^curl |^lfy restart"
+done
+
+# A second update while the restart waits keeps the last sfy that a factory ran. The file of
+# version 0.40.5 stands for the release of an earlier pin, which no factory ran.
+machine
+old_sfy
+touch "$HOME/one/.lead-down" "$HOME/two/.lead-down"
+update
+sfy_file "$sfy_bin" "echo 0.40.5"
+at 27
+update
+rm "$HOME/one/.lead-down" "$HOME/two/.lead-down"
+echo 0.42.0 >"$FAKE_STATE/not-ready"
+at 51
+update
+[ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "a sfy that no factory ran is back: $("$sfy_bin" --version)"
 
 # A failed install of the layer does not stop the restart part.
 machine
