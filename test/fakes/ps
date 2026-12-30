@@ -4,6 +4,11 @@
 # The line stays in $FAKE_STATE/link-now for the fake ss.
 printf 'ps %s\n' "$*" >>"$FAKE_LOG"
 case " $* " in
+# The age of the agent itself.
+*" etimes= -p 4242 "*)
+	cat "$FAKE_STATE/agent-age" 2>/dev/null || echo 1000
+	exit 0
+	;;
 *" --ppid 4242 "*) ;;
 *) exit 1 ;;
 esac
