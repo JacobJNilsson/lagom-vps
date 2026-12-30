@@ -33,7 +33,7 @@ changes='^(apt-get|curl|git|apparmor_parser) |hooks install|sudo ln '
 fresh_machine
 run_ft --check
 [ "$rc" = 1 ] || fail "fresh --check exited $rc, want 1: $out"
-for part in "the packages" "the GitHub CLI" "Claude Code" "sfy 0.42.0" "lagom-factory" "the AppArmor" "the sfy hooks"; do
+for part in "the packages" "the GitHub CLI" "Claude Code" "sfy 0.43.0" "lagom-factory" "the AppArmor" "the sfy hooks"; do
 	assert_has "$out" "^MISSING: $part"
 done
 assert_has "$out" "fix: sfy hooks install"
@@ -55,7 +55,7 @@ log_has "apt-get install -y bubblewrap socat git jq tmux make curl"
 log_has "apt-get install -y gh"
 grep -q 'arch=arm64 signed-by=.*https://cli.github.com/packages stable main' "$LAGOM_ROOT/etc/apt/sources.list.d/github-cli.list" || fail "wrong apt list"
 log_has "curl -fsSL https://claude.ai/install.sh"
-log_has "releases/download/v0.42.0/$sfy"
+log_has "releases/download/v0.43.0/$sfy"
 [ -x "$HOME/.local/bin/sfy" ] || fail "sfy is not installed"
 [ "$(readlink "$LAGOM_ROOT/usr/local/bin/sfy")" = "$HOME/.local/bin/sfy" ] || fail "sfy is not linked"
 [ "$(readlink "$LAGOM_ROOT/usr/local/bin/claude")" = "$HOME/.local/bin/claude" ] || fail "claude is not linked"
@@ -82,7 +82,7 @@ echo 0.9.0 >"$FAKE_STATE/sfy-version"
 reset_log
 run_ft
 [ "$rc" = 0 ] || fail "upgrade run exited $rc: $out"
-log_has "releases/download/v0.42.0/$sfy"
+log_has "releases/download/v0.43.0/$sfy"
 
 # A bad checksum stops before sfy lands in ~/.local/bin.
 fresh_machine
@@ -108,7 +108,7 @@ echo x86_64 >"$HOME/.fake-arch"
 run_ft
 [ "$rc" = 0 ] || fail "x86_64 run exited $rc: $out"
 grep -q 'arch=amd64 signed-by=' "$LAGOM_ROOT/etc/apt/sources.list.d/github-cli.list" || fail "wrong apt list on x86_64"
-log_has "releases/download/v0.42.0/$sfy"
+log_has "releases/download/v0.43.0/$sfy"
 assert_has "$out" "$sfy: OK"
 [ -x "$HOME/.local/bin/sfy" ] || fail "sfy is not installed on x86_64"
 
