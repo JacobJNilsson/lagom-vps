@@ -19,7 +19,8 @@ run_at() {
 	out=$(sh "$script" --lagom-dir "$dir" "$@" 2>&1) || rc=$?
 }
 
-# A fresh machine clones lagom-factory, installs, then checks.
+# A fresh machine clones lagom-factory, installs, then checks. It gets the with line of the
+# lagom defaults and no lfy.
 reset_state
 run_at
 [ "$rc" = 0 ] || fail "fresh run exited $rc: $out"
@@ -27,13 +28,15 @@ log_has "git clone https://github.com/JacobJNilsson/lagom-factory.git $dir"
 log_has "lagom-install --clone-skills"
 log_has "lagom-install --check --multiplexer tmux"
 log_lacks "sudo"
+config=$HOME/.sfy/config.toml
+with_line="with = [\"$dir/defaults\"]"
+[ "$(cat "$config")" = "$with_line" ] || fail "a fresh run wrote no with line"
 lfy=$HOME/.local/bin/lfy
-[ "$(readlink "$lfy")" = "$dir/bin/lfy" ] || fail "a fresh run made no lfy link to the clone"
-[ -x "$lfy" ] || fail "the lfy link of a fresh run does not work"
+[ -z "$(find "$HOME" -name lfy)" ] || fail "a fresh run made an lfy"
 [ ! -x "$dir/machine/install.sh" ] || fail "the fake installer has an execute bit"
 steps=$(grep '^lagom' "$FAKE_LOG")
 [ "$steps" = "lagom-install --clone-skills
-lagom-root-install
+lagom-root-install --with
 lagom-install --check --multiplexer tmux" ] || fail "wrong installer order: $steps"
 
 # --no-check installs and runs no check.
@@ -43,39 +46,62 @@ run_at --no-check
 log_has "lagom-root-install"
 log_lacks "lagom-install --check"
 
-# With an existing clone the script pulls and does not clone.
+# With an existing clone the script pulls and does not clone. An lfy stays.
+mkdir -p "${lfy%/*}"
+ln -s "$dir/bin/lfy" "$lfy"
 reset_log
 run_at --multiplexer rex
 [ "$rc" = 0 ] || fail "existing clone run exited $rc: $out"
 log_has "git -C $dir pull --ff-only"
 log_lacks "git clone"
 log_has "lagom-install --check --multiplexer rex"
-assert_has "$out" "^ok: ~/.local/bin/lfy exists$"
-[ "$(readlink "$lfy")" = "$dir/bin/lfy" ] || fail "a second run changed lfy"
-[ ! -e "$lfy.bak" ] || fail "a second run moved lfy"
-
-# A link of one's own is left to lagom-factory's installer, which moves it to lfy.bak.
-ln -sfn "$tmp/own-lfy" "$lfy"
-run_at
-[ "$rc" = 0 ] || fail "a run with an own lfy exited $rc: $out"
-[ "$(readlink "$lfy.bak")" = "$tmp/own-lfy" ] || fail "lfy.bak is not the own link"
-[ "$(readlink "$lfy")" = "$dir/bin/lfy" ] || fail "lfy does not link to the clone"
-rm "$lfy.bak"
-
-# --check names a missing lfy, also when lagom-factory's check passes.
+[ "$(readlink "$lfy")" = "$dir/bin/lfy" ] || fail "a run changed lfy"
+[ ! -e "$lfy.bak" ] || fail "a run moved lfy"
 rm "$lfy"
-run_at --check
-[ "$rc" = 1 ] || fail "--check without lfy exited $rc, want 1: $out"
-assert_has "$out" "^MISSING: ~/.local/bin/lfy exists$"
-assert_has "$out" "^  fix: vps/agent-tools.sh --lagom-dir $dir$"
-[ ! -L "$lfy" ] || fail "--check linked lfy"
 
-# A relative --lagom-dir still gives a link that works.
-cd "$tmp"
-run_at --lagom-dir relative
-[ "$rc" = 0 ] || fail "a relative --lagom-dir exited $rc: $out"
-[ -x "$lfy" ] || fail "a relative --lagom-dir gave a link that does not work"
-[ ! -e "$lfy.bak" ] || fail "lagom-factory's installer moved the link of a relative --lagom-dir"
+# A with list of one's own stays, the run goes on and names the folder to add.
+echo 'with = ["/own/base"]' >"$config"
+run_at
+[ "$rc" = 0 ] || fail "a run with an own with list exited $rc: $out"
+assert_has "$out" "has its own with list. Add \"$dir/defaults\" to it.$"
+assert_has "$out" "^ok: done$"
+log_has "lagom-install --check"
+
+# --check accepts a listed folder and an own with list, and reports a missing line.
+for state in listed own-list absent; do
+	case $state in
+	listed) echo "$with_line" >"$config" ;;
+	own-list) echo 'with = ["/own/base"]' >"$config" ;;
+	absent) rm "$config" ;;
+	esac
+	reset_log
+	run_at --check
+	log_has "^lagom-root-install --with --check$"
+	case $state in
+	absent)
+		[ "$rc" = 1 ] || fail "--check without the line exited $rc, want 1: $out"
+		assert_has "$out" "^MISSING: ~/.sfy/config.toml lists the lagom defaults$"
+		assert_has "$out" "^  fix: vps/agent-tools.sh --lagom-dir $dir$"
+		[ ! -e "$config" ] || fail "--check wrote the config"
+		;;
+	*)
+		[ "$rc" = 0 ] || fail "--check with $state exited $rc: $out"
+		assert_lacks "$out" "^MISSING:"
+		;;
+	esac
+done
+
+# A failed "sfy config" stops the run before lagom-factory's check.
+reset_log
+FAKE_WITH_FAILS=1
+export FAKE_WITH_FAILS
+run_at
+[ "$rc" = 1 ] || fail "a failed with line exited $rc, want 1: $out"
+assert_has "$out" "new-machine.md"
+log_lacks "lagom-install --check"
+unset FAKE_WITH_FAILS
+run_at
+[ "$rc" = 0 ] || fail "the next run exited $rc: $out"
 
 # --check passes the installer's exit code through and installs nothing.
 reset_log
@@ -158,13 +184,13 @@ run_at --multiplexer screen
 [ "$rc" = 2 ] || fail "bad multiplexer exited $rc, want 2"
 
 # --dry-run clones nothing.
-rm -rf "$dir" "$lfy"
+rm -rf "$dir" "$config"
 reset_log
 run_at --dry-run
 [ "$rc" = 0 ] || fail "--dry-run exited $rc: $out"
 assert_has "$out" "would run: git clone"
-assert_has "$out" "^would run: ln -s $dir/bin/lfy $lfy$"
-[ ! -L "$lfy" ] || fail "--dry-run linked lfy"
+assert_has "$out" "^would run: sh $dir/install.sh --with$"
+[ ! -e "$config" ] || fail "--dry-run wrote the config"
 [ ! -e "$dir" ] || fail "--dry-run created the clone"
 
 printf 'agent-tools: ok\n'

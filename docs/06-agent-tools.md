@@ -37,13 +37,14 @@ vps/agent-tools.sh --check
 vps/agent-tools.sh
 ```
 
-The script needs no sudo. It does three things:
+The script needs no sudo. It does two things:
 
 1. It clones lagom-factory into `~/src/lagom-factory`, or runs `git pull --ff-only` when the clone exists. It tracks the default branch. Use `--lagom-dir DIR` to pick another folder.
-2. When nothing is at `~/.local/bin/lfy`, it links that path to `bin/lfy` of the clone. The scripts of this repo start each factory with `lfy`. lagom-factory's `install.sh` links `lfy` only where the path exists. It moves a file or link of your own there to `lfy.bak`.
-3. It runs `machine/install.sh --clone-skills`, then lagom-factory's `install.sh`, then `machine/install.sh --check --multiplexer tmux`. It runs each with `sh`.
+2. It runs `machine/install.sh --clone-skills`, then lagom-factory's `install.sh --with`, then `machine/install.sh --check --multiplexer tmux`. It runs each with `sh`.
 
-`--check` on this script looks for `lfy` and runs lagom-factory's check. It lists each missing item with its fix. A failed check passes its exit code through, and a missing `lfy` alone exits 1. `--multiplexer rex` swaps tmux for Rex.
+`install.sh --with` writes a `with` line into `~/.sfy/config.toml`. With that line, each new factory of the machine gets the lagom defaults, and plain `sfy` starts it. A `with` list of your own stays, and the script names the folder to add to it. The scripts of this repo start each factory with `sfy`. A machine that has `~/.local/bin/lfy` keeps it, and the scripts start its factories with `lfy`.
+
+`--check` on this script looks for the lagom defaults in `~/.sfy/config.toml` and runs lagom-factory's check. It lists each missing item with its fix. A failed check passes its exit code through, and missing defaults alone exit 1. `--multiplexer rex` swaps tmux for Rex.
 
 `--no-check` installs without the check. `--gh-optional` is for a machine without a GitHub login: the missing `workflow` scope of the gh token shows as a note and does not fail the check. With a gh login, the missing scope still fails it.
 

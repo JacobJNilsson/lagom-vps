@@ -245,6 +245,17 @@ log_has "^systemd-run --user --scope .*--unit=lagom-restart-two-[0-9]+ lfy resta
 log_lacks "holds the lock|mark of a restarted run"
 [ ! -e "$state/restart-due" ] || fail "the restart is still due"
 
+# A machine without lfy restarts its factories with sfy.
+machine
+rm "$HOME/.local/bin/lfy"
+new_commit
+update
+[ "$rc" = 0 ] || fail "a new commit without lfy exited $rc: $out"
+entry restart updated
+log_has "^systemd-run --user --scope .*--unit=lagom-restart-two-[0-9]+ sfy restart "
+log_has "^sfy restart \(in $HOME/one\)$"
+log_lacks "^lfy "
+
 # A factory whose lead does not run is left alone, and only its restart stays due. It is not the
 # first restart of the change, so its failure does not count as the first one, and new versions
 # that another factory runs stay.
