@@ -158,7 +158,11 @@ sfy_ok() {
 # sfy.prev holds the last sfy that a factory ran, which a new install must not replace.
 sfy_unproven() {
 	state=$HOME/.local/state/lagom-vps
-	[ -s "$state/restart-due" ] && [ ! -s "$state/restart-done" ]
+	due_sfy=
+	# The line can lack its end, so the status of read says nothing.
+	read -r due_sfy _ 2>/dev/null <"$state/restart-due" || :
+	case $due_sfy in '' | -) return 1 ;; esac
+	[ ! -s "$state/restart-done" ]
 }
 
 sfy_download() {
