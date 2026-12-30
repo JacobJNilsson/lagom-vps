@@ -3,7 +3,7 @@
 # lagom-factory, the AppArmor profile for bwrap and the sfy hooks.
 #
 # Usage: vps/factory-tools.sh [--check] [--dry-run] [--sfy-version X.Y.Z] [--lagom-dir DIR]
-#   --sfy-version X.Y.Z  sfy release to install (default: 0.37.0). A newer installed sfy passes.
+#   --sfy-version X.Y.Z  sfy release to install (default: 0.41.0). A newer installed sfy passes.
 #   --lagom-dir DIR      where the lagom-factory clone lives (default: ~/src/lagom-factory)
 #   --check              change nothing, print MISSING with a fix, exit 1 when anything is missing
 #   --dry-run            print each command that would change the system
@@ -17,7 +17,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../lib/common.sh"
 use_local_bin
 
-sfy_version=0.37.0
+sfy_version=0.41.0
 lagom_dir=${HOME:-}/src/lagom-factory
 
 while [ "$#" -gt 0 ]; do
