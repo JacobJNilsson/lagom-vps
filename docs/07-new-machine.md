@@ -2,6 +2,20 @@
 
 `laptop/new-machine.sh` takes a fresh VPS to a machine that runs a first lagom factory and shows in your sfy-web. You run it on your own computer, in a clone of this repo. It works over SSH and stops for a person only at the logins and at a question from the first lead.
 
+## From the Add machine page
+
+sfy-web can add a machine without your computer and without a server login. The **Add machine** page shows one line. Run it in a terminal on the new machine:
+
+```sh
+curl -fsSL https://<origin>/join.sh | SFY_JOIN_CODE='ABCD-EFGH' sh
+```
+
+`<origin>` is the address of your sfy-web, and the code works for 10 minutes. On Ubuntu 24.04, the setup takes about 30 minutes and runs `vps/here.sh`. The machine links to sfy-web over HTTPS. `sudo` asks for your password when it needs one. You log in to Claude in the factory's Terminal tab on the page. When that tab cannot reach the lead, the lead opens in your terminal instead.
+
+When a step fails, paste the same line again. A linked machine needs no new code.
+
+The rest of this page describes the setup over SSH, from your own computer.
+
 ## What it needs first
 
 - A running VPS with Ubuntu 24.04 on arm64 or amd64. [Stage 2](02-create-instance.md) creates an arm64 one. Its login user runs `sudo` without a password.

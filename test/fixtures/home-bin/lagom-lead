@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for lagom-lead. Like the real one, it exits 64 without SFY_HOME. Else it exits with
+# the content of $FAKE_STATE/capture-rc, or 0: the lead has a pane.
+printf 'lagom-lead %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG"
+[ -n "${SFY_HOME:-}" ] || exit 64
+exit "$(cat "$FAKE_STATE/capture-rc" 2>/dev/null || echo 0)"

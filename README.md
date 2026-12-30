@@ -2,7 +2,7 @@
 
 Set up an Oracle Cloud Always Free ARM VPS for coding agents, then hand off to lagom-factory.
 
-You end with one Ampere A1 instance that runs Ubuntu 24.04, accepts SSH keys only, sits on your Tailscale network and has the tools lagom-factory needs for Claude Code workers. The repo holds step-by-step docs and small POSIX shell scripts. Each script is safe to run twice, and each takes `--check` and `--dry-run`.
+You end with one Ampere A1 instance that runs Ubuntu 24.04, accepts SSH keys only, sits on your Tailscale network and has the tools lagom-factory needs for Claude Code workers. The repo holds step-by-step docs and small POSIX shell scripts. Each script is safe to run twice, and each takes `--check` and `--dry-run`, except `vps/here.sh`, which runs the others.
 
 Always Free limits changed, and older guides on the web are out of date. Every Oracle fact in these docs carries a link and the date it was read. Oracle's current limit for A1 is 2 OCPU and 12 GB of memory, per [Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm), read 2026-11-19.
 

@@ -5,6 +5,7 @@ printf 'tmux %s\n' "$*" >>"$FAKE_LOG"
 case $1 in
 new-session)
 	: >"$FAKE_STATE/tmux-$3"
+	readlink "/proc/$$/fd/0" >"$FAKE_STATE/tmux-stdin"
 	exec sh -c "$4"
 	;;
 has-session) [ -e "$FAKE_STATE/tmux-$3" ] ;;
