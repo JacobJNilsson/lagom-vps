@@ -255,9 +255,17 @@ toml_value() {
 	sed -n "s/^$1 = \"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$agent/agent.toml"
 }
 
-# server SECONDS COMMAND: run COMMAND on the server with the key and the pinned host key of
-# the agent.
+# server SECONDS COMMAND: run COMMAND, sfy-web-version or sfy-web-binary, on the server with
+# the key and the pinned host key of the agent. With a link in agent.toml, get the same answer
+# over HTTPS, and return 255 when that fails.
 server() {
+	if [ -n "$link" ]; then
+		route=sfy-web
+		[ "$2" = sfy-web-binary ] || route=sfy-web/version
+		route="$route?kind=linux/$(uname -m | sed 's/aarch64/arm64/;s/x86_64/amd64/')"
+		link_get "$link/api/node/$route" "$1" || return 255
+		return 0
+	fi
 	timeout "$1" ssh -T -F none -o StrictHostKeyChecking=yes \
 		-o UserKnownHostsFile="$agent/known_hosts" -o BatchMode=yes -o IdentitiesOnly=yes \
 		-o IdentityFile="$agent/id_ed25519" -o ConnectTimeout=15 -p "$port" "$dest" "$2" </dev/null
@@ -270,7 +278,12 @@ sha_of() {
 # confirm: restart the agent with the new sfy-web, and keep that file only when the link stays
 # up. The file pending names it until then, so a run after a power cut confirms it.
 confirm() {
-	if sh "$here/node-link.sh" --start --server-host "${dest#*@}" --server-port "$port"; then
+	if [ -n "$link" ]; then
+		set -- --link "$link"
+	else
+		set -- --server-host "${dest#*@}" --server-port "$port"
+	fi
+	if sh "$here/node-link.sh" --start "$@"; then
 		rm -f "$state/pending"
 		conclude updated "sfy-web is new and its link is up"
 	fi
@@ -284,6 +297,7 @@ confirm() {
 
 update_sfy_web() {
 	[ -f "$agent/agent.toml" ] || conclude skipped "this machine has no link to a sfy-web server"
+	link=$(toml_value link)
 	dest=$(toml_value host)
 	port=$(toml_value port)
 	port=${port:-22}
