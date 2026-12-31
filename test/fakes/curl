@@ -4,7 +4,9 @@
 # the file in it that has the name of the URL's last segment, without the query. Without
 # either, it is one line. With --unix-socket it prints $FAKE_STATE/health, or "ok". The file of
 # -H @FILE is copied to $FAKE_STATE/curl-header, and FILE's name to curl-header-file.
+# While $FAKE_STATE/curl-exit exists, a call prints nothing and exits with the code in it.
 printf 'curl %s\n' "$*" >>"$FAKE_LOG"
+[ ! -f "$FAKE_STATE/curl-exit" ] || exit "$(cat "$FAKE_STATE/curl-exit")"
 case " $* " in
 *" --unix-socket "*)
 	cat "$FAKE_STATE/health" 2>/dev/null || echo ok
