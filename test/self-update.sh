@@ -125,6 +125,56 @@ cmp -s "$bin.prev" "$tmp/old" || fail "sfy-web.prev is not the old one"
 [ ! -e "$state/pending" ] || fail "the swap stayed pending"
 log_has "^systemctl --user restart sfy-web-agent.service "
 
+# behind SECONDS: the machine differs from the server since SECONDS ago.
+behind() {
+	mkdir -p "$state"
+	echo "$(($(date +%s) - $1))" >"$state/behind-since"
+}
+
+# A machine that is 45 minutes behind takes a file that is 2 minutes old.
+machine
+offer "# new"
+version 300
+update
+result current
+kept
+[ -s "$state/behind-since" ] || fail "a machine behind the server has no behind-since"
+behind 2400
+update
+result current
+kept
+behind 2700
+version 60
+update
+result current
+kept
+version 300
+update
+result updated
+[ ! -e "$state/behind-since" ] || fail "behind-since stayed after a taken version"
+
+# A machine with the server's file is not behind.
+machine
+behind 2700
+update
+result current
+[ ! -e "$state/behind-since" ] || fail "a current machine keeps behind-since"
+
+# A behind-since without a past time counts from now.
+for broken in "" 08 text 9999999999; do
+	machine
+	offer "# new"
+	version 300
+	mkdir -p "$state"
+	echo "$broken" >"$state/behind-since"
+	update
+	[ "$rc" = 0 ] || fail "behind-since '$broken' exited $rc: $out"
+	result current
+	since=$(cat "$state/behind-since")
+	[ "$since" != "$broken" ] || fail "behind-since '$broken' stayed"
+	[ "$since" -le "$(date +%s)" ] || fail "behind-since '$broken' became '$since'"
+done
+
 # A file that fails a check leaves sfy-web as it was.
 for bad in sha size run; do
 	machine
@@ -153,6 +203,11 @@ for try in 1 2 3; do
 done
 [ "$(grep -c '^systemctl --user restart sfy-web' "$FAKE_LOG")" = 6 ] || fail "want a restart for each swap and way back"
 reset_log
+update
+result skipped
+log_lacks "sfy-web-binary"
+behind 2700
+version 300
 update
 result skipped
 log_lacks "sfy-web-binary"
@@ -244,6 +299,18 @@ update --dry-run
 [ "$rc" = 0 ] || fail "--dry-run exited $rc: $out"
 kept
 [ ! -e "$state" ] || fail "--check or --dry-run wrote a state"
+behind 2700
+cp "$state/behind-since" "$tmp/since"
+version 300
+update --check
+assert_has "$out" "^MISSING: sfy-web is the same"
+update --dry-run
+cmp -s "$state/behind-since" "$tmp/since" || fail "--check or --dry-run wrote behind-since"
+cp "$tmp/old" "$FAKE_STATE/offer"
+version
+update --check
+update --dry-run
+cmp -s "$state/behind-since" "$tmp/since" || fail "--check or --dry-run removed behind-since"
 
 # A new commit installs the scripts and runs the new self-update.sh once.
 machine
