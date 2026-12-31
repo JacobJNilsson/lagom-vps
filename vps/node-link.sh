@@ -17,7 +17,8 @@
 #   --server-port N     SSH port of the server (default: 22)
 #   --host-key KEY      the server's host key: "ssh-ed25519" and the base64 key
 #   --start             start the agent, or restart it when a file it uses changed after its
-#                       start. Wait up to 300 s for the link.
+#                       start. With --link, also restart it when the server answers that this
+#                       machine is not online. Wait up to 300 s for the link.
 #   --check             change nothing, print MISSING with a fix, exit 1 when anything is missing
 #   --dry-run           print each change instead of making it
 #
@@ -253,11 +254,25 @@ agent_stale() {
 	return 1
 }
 
+# link_state: print what the server says about the link of this machine. It fails when the
+# server does not answer or refuses the secret.
+link_state() {
+	link_get "$link/api/node/link/state" 15 2>/dev/null
+}
+
+# server_says_offline: the server answers, and it has no session of this machine. An agent whose
+# secret the server refused waits up to 1 hour before it dials again, also when the server
+# accepts the secret again. A restart makes it dial at once.
+server_says_offline() {
+	state=$(link_state) || return 1
+	! printf '%s\n' "$state" | grep -qx ONLINE=yes
+}
+
 # session_up: the server has had a session of this machine for 90 s or more. The agent must run
 # that long too, because the server can still report the session of a stopped agent.
 session_up() {
 	[ "$(ps -o etimes= -p "$agent")" -ge 90 ] || return 1
-	state=$(link_get "$link/api/node/link/state" 15 2>/dev/null) || return 1
+	state=$(link_state) || return 1
 	since=$(printf '%s\n' "$state" | sed -n 's/^SINCE=\([0-9]\{1,12\}\)$/\1/p')
 	printf '%s\n' "$state" | grep -qx ONLINE=yes && [ -n "$since" ] &&
 		[ "$since" -le $(($(date +%s) - 90)) ]
@@ -288,7 +303,7 @@ start() {
 	run systemctl --user enable "$unit"
 	if ! systemctl --user is-active "$unit" >/dev/null 2>&1; then
 		run systemctl --user start "$unit"
-	elif agent_stale; then
+	elif agent_stale || { [ -n "$link" ] && server_says_offline; }; then
 		run systemctl --user restart "$unit"
 	fi
 }

@@ -14,6 +14,8 @@ curl -fsSL https://<origin>/join.sh | SFY_JOIN_CODE='ABCD-EFGH' sh
 
 When a step fails, paste the same line again. A linked machine needs no new code.
 
+The setup restarts a running agent when a file that the agent uses changed after its start. It also restarts the agent when sfy-web answers that the machine is not online. That happens when you add a removed machine again. A restart of the agent stops no factory.
+
 The rest of this page describes the setup over SSH, from your own computer.
 
 ## What it needs first

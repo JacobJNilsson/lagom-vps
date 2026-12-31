@@ -220,7 +220,8 @@ running '2021-01-01'
 echo "90 est" >"$FAKE_STATE/link"
 start_agent
 [ "$rc" = 0 ] || fail "--start with a current agent exited $rc: $out"
-log_lacks "^systemctl --user (start|restart) "
+# Over SSH, the script asks the server nothing.
+log_lacks "^curl |^systemctl --user (start|restart) "
 
 # --dry-run starts nothing and does not wait.
 linked_vps
@@ -306,5 +307,30 @@ reset_log
 start_link
 [ "$rc" = 0 ] || fail "--start after a new secret exited $rc: $out"
 log_has "^systemctl --user restart sfy-web-agent.service "
+
+# A running agent with current files restarts only when the server answers that it is not
+# online. curl exits 7 without an answer, and 22 when the server refuses the secret.
+touch -d 2020-01-01 "$dir/link_secret"
+for case in "no 0 1" "yes 0 0" "no 7 0" "no 22 0"; do
+	read -r online curl_exit restarts <<EOF
+$case
+EOF
+	session "$online" 40
+	rm -f "$FAKE_STATE/curl-exit"
+	[ "$curl_exit" = 0 ] || echo "$curl_exit" >"$FAKE_STATE/curl-exit"
+	running 2021-01-01
+	reset_log
+	start_link
+	[ "$(grep -c '^systemctl --user restart ' "$FAKE_LOG")" = "$restarts" ] ||
+		fail "want $restarts restarts with '$case': $out"
+done
+
+# --dry-run prints that restart and makes none.
+rm "$FAKE_STATE/curl-exit"
+running 2021-01-01
+reset_log
+out=$(sh "$script" --start --dry-run --link "$url" 2>&1) || fail "--start --dry-run --link failed: $out"
+assert_has "$out" "would run: systemctl --user restart sfy-web-agent.service"
+log_lacks "^systemctl --user restart "
 
 printf 'node-link: ok\n'
