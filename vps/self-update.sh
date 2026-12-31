@@ -23,6 +23,11 @@
 # updated, failed or skipped. It also holds the last entry of each daily part, whose result can
 # be "needs a person". A new sfy-web that does not link gives way to the old one. After 3 such
 # failures of one file, no run takes that file again.
+#
+# A run takes the server's sfy-web when that file is at least 15 minutes old. A machine that
+# is behind the server for at least 45 minutes takes a file that is at least 2 minutes old.
+# ~/.local/state/lagom-vps/behind-since holds the time, in seconds since 1970, when a run
+# first found another sfy-web on the server.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -311,7 +316,7 @@ confirm() {
 		set -- --server-host "${dest#*@}" --server-port "$port"
 	fi
 	if sh "$here/node-link.sh" --start "$@"; then
-		rm -f "$state/pending"
+		rm -f "$state/pending" "$state/behind-since"
 		conclude updated "sfy-web is new and its link is up"
 	fi
 	cp -p "$bin.prev" "$bin.new"
@@ -320,6 +325,20 @@ confirm() {
 	rm -f "$state/pending"
 	systemctl --user restart sfy-web-agent.service
 	conclude failed "the link did not come up, so the old sfy-web is back"
+}
+
+# behind_since: the time in behind-since, or the time of this call when the file does not
+# hold a past time.
+behind_since() {
+	time=$(date +%s)
+	since=$(cat "$state/behind-since" 2>/dev/null) || since=
+	# The shell reads a number with a leading 0 as octal, and stops the run at 08.
+	case $since in
+	'' | 0* | *[!0-9]*) since=$time ;;
+	esac
+	# A time in the future means that the clock jumped back.
+	[ "$since" -le "$time" ] || since=$time
+	printf '%s\n' "$since"
 }
 
 update_sfy_web() {
@@ -346,7 +365,12 @@ update_sfy_web() {
 	read -r offered kind size age <<EOF
 $answer
 EOF
-	[ "$offered" != "$sha" ] || conclude current "sfy-web is the same as the server's"
+	if [ "$offered" = "$sha" ]; then
+		[ "$check$dry_run" != 00 ] || rm -f "$state/behind-since"
+		conclude current "sfy-web is the same as the server's"
+	fi
+	since=$(behind_since)
+	[ "$check$dry_run" != 00 ] || printf '%s\n' "$since" >"$state/behind-since"
 	case $(uname -m) in
 	aarch64) own=linux/arm64 ;;
 	x86_64) own=linux/amd64 ;;
@@ -358,8 +382,11 @@ EOF
 		sha=$offered
 		conclude skipped "this sfy-web failed 3 times, so no run takes it again"
 	fi
-	# A file that changed less than 15 minutes ago can still change.
-	[ "$age" -ge 900 ] || conclude current "a new version comes in a few minutes"
+	# A file that changed less than 15 minutes ago can still change. A server that gets new
+	# files often can hold a machine back for hours, so after 45 minutes 2 minutes are enough.
+	min_age=900
+	[ $(($(date +%s) - since)) -lt 2700 ] || min_age=120
+	[ "$age" -ge "$min_age" ] || conclude current "a new version comes in a few minutes"
 	if [ "$check" = 1 ]; then
 		miss "sfy-web is the same as the server's" "run vps/self-update.sh --now"
 		conclude skipped "a check leaves sfy-web as it is"
