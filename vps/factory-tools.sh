@@ -4,7 +4,7 @@
 #
 # Usage: vps/factory-tools.sh [--check] [--dry-run] [--sfy-version X.Y.Z] [--lagom-dir DIR]
 #                            [--only sfy]
-#   --sfy-version X.Y.Z  sfy release to install (default: 0.42.0). A newer installed sfy passes.
+#   --sfy-version X.Y.Z  sfy release to install (default: 0.45.2). A newer installed sfy passes.
 #   --lagom-dir DIR      where the lagom-factory clone lives (default: ~/src/lagom-factory)
 #   --only sfy           install sfy alone, without sudo. It exits 3 when the link in
 #                        /usr/local/bin needs sudo, and 4 when Claude Code is too old for sfy.
@@ -20,7 +20,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../lib/common.sh"
 use_local_bin
 
-sfy_version=0.42.0
+sfy_version=0.45.2
 # The oldest Claude Code that works with this sfy.
 sfy_claude=2.1.257
 only=
