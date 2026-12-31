@@ -70,10 +70,10 @@ machine() {
 	mkdir -p "$HOME/.local/bin" "$HOME/.config/lagom-vps" "$state" "$LAGOM_ROOT/usr/local/bin"
 	cp "$repo/test/fixtures/home-bin/sfy-web" "$HOME/.local/bin/"
 	sh "$HOME/.local/bin/sfy-web" layer install >/dev/null
-	sfy_file "$sfy_bin" "echo 0.42.0"
+	sfy_file "$sfy_bin" "echo 0.45.2"
 	ln -s "$sfy_bin" "$LAGOM_ROOT/usr/local/bin/sfy"
 	claude 2.1.257
-	release "echo 0.42.0"
+	release "echo 0.45.2"
 	# The sfy process that a restart starts has the installed version. A file not-ready,
 	# no-process or restart-fails that names this version makes its lead not ready, the process
 	# end at once, or "restart" fail. A folder with the file .lead-down has no lead that runs.
@@ -267,12 +267,12 @@ update
 [ "$(restarts one) $(restarts two)" = "0 1" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
 assert_has "$out" "the restart waits for: one"
 rm "$HOME/one/.lead-down"
-echo 0.42.0 >"$FAKE_STATE/not-ready"
+echo 0.45.2 >"$FAKE_STATE/not-ready"
 at 27
 update
 [ "$(restarts one) $(restarts two)" = "1 0" ] || fail "wrong restarts: $(cat "$FAKE_LOG")"
 assert_has "$out" "no ready lead after the restart of: one"
-[ "$("$sfy_bin" --version)" = 0.42.0 ] || fail "a sfy that a factory runs was put back"
+[ "$("$sfy_bin" --version)" = 0.45.2 ] || fail "a sfy that a factory runs was put back"
 [ "$(commit)" != "$first" ] || fail "a commit that a factory runs was put back"
 [ ! -e "$state/restart-due" ] || fail "the restart is still due"
 
@@ -292,7 +292,7 @@ update
 for failure in not-ready no-process restart-fails; do
 	machine
 	new_layer
-	echo 0.42.0 >"$FAKE_STATE/$failure"
+	echo 0.45.2 >"$FAKE_STATE/$failure"
 	update
 	[ "$rc" = 1 ] || fail "$failure: a failed restart exited $rc, want 1: $out"
 	[ "$(restarts one) $(restarts two)" = "1 0" ] || fail "$failure: wrong restarts: $(cat "$FAKE_LOG")"
@@ -310,7 +310,7 @@ update
 [ "$rc" = 0 ] || fail "a new sfy exited $rc: $out"
 entry sfy updated
 entry restart updated
-[ "$("$sfy_bin" --version) $("$sfy_bin.prev" --version)" = "0.42.0 0.40.0" ] || fail "wrong sfy files"
+[ "$("$sfy_bin" --version) $("$sfy_bin.prev" --version)" = "0.45.2 0.40.0" ] || fail "wrong sfy files"
 
 # An old Claude Code skips sfy, and the other parts go on.
 machine
@@ -375,7 +375,7 @@ for failure in not-ready no-process restart-fails; do
 	machine
 	old_sfy
 	new_commit
-	echo 0.42.0 >"$FAKE_STATE/$failure"
+	echo 0.45.2 >"$FAKE_STATE/$failure"
 	update
 	[ "$rc" = 1 ] || fail "$failure: a bad pair exited $rc, want 1: $out"
 	[ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "$failure: the old sfy is not back"
@@ -409,7 +409,7 @@ for branch in main mine; do
 	git -C "$lagom" commit -qm mine --allow-empty
 	mine=$(commit)
 	rm "$HOME/one/.lead-down" "$HOME/two/.lead-down"
-	echo 0.42.0 >"$FAKE_STATE/not-ready"
+	echo 0.45.2 >"$FAKE_STATE/not-ready"
 	at 27
 	update
 	entry restart failed
@@ -436,7 +436,7 @@ old_sfy
 sfy_file "$sfy_bin.prev" "echo 0.40.0"
 sfy_file "$sfy_bin" "echo 0.41.0"
 printf 0.40.0 >"$state/restart-due"
-echo 0.42.0 >"$FAKE_STATE/not-ready"
+echo 0.45.2 >"$FAKE_STATE/not-ready"
 update
 [ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "the sfy of restart-due is not back: $out"
 
@@ -457,7 +457,7 @@ sfy_file "$sfy_bin" "echo 0.40.5"
 at 27
 update
 rm "$HOME/one/.lead-down" "$HOME/two/.lead-down"
-echo 0.42.0 >"$FAKE_STATE/not-ready"
+echo 0.45.2 >"$FAKE_STATE/not-ready"
 at 51
 update
 [ "$("$sfy_bin" --version)" = 0.40.0 ] || fail "a sfy that no factory ran is back: $("$sfy_bin" --version)"
